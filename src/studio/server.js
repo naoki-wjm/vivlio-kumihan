@@ -95,6 +95,9 @@ export async function startStudio(book, { port = 13300, host = '127.0.0.1' } = {
         pageWidthMm: g.layout.W + 2 * (g.layout.bleed || 0),
         pageHeightMm: g.layout.H + 2 * (g.layout.bleed || 0),
       },
+      // 話の区切り方（"run-in" 追い込み / "page" 話ごとに改頁）と、一話あたりの目安（{ pages } か { lines }。無ければ出さない）
+      episodeBreak: book.episodeBreak ?? 'page',
+      episodeTarget: book.episodeTarget ?? null,
       styles: ['/themes/common.css', '/themes/print.css', '/gen/studio-layout.css'],
       front: ['/book/front-title.html', '/book/front-toc.html'],
       parts: g.parts.map((p) => ({

@@ -7,7 +7,7 @@
   const ui = {
     part: $('part'), prev: $('prev'), next: $('next'), pageinfo: $('pageinfo'), status: $('status'), delay: $('delay'),
     head: $('para-head'), editor: $('editor'), revert: $('revert'), saveState: $('save-state'),
-    nLines: $('n-lines'), nLast: $('n-last'), nRoom: $('n-room'), nPages: $('n-pages'), nEnd: $('n-end'), nDelta: $('n-delta'), nTime: $('n-time'),
+    nLines: $('n-lines'), nLast: $('n-last'), nRoom: $('n-room'), nEp: $('n-ep'), nPages: $('n-pages'), nEnd: $('n-end'), nDelta: $('n-delta'), nTime: $('n-time'),
   };
 
   // 画面に Vivliostyle の表示用 CSS を入れる
@@ -155,32 +155,109 @@
       if (m && m.size) { out.endLine = Math.max(...m.keys()); out.endPageIndex = i; break; }
     }
     if (state.sel) {
-      const keys = [];
-      let firstIdx = null;
-      pcs.forEach((pc, i) => {
-        if (!pc.querySelector('[data-kh-src]')) return;
-        const frs = [...pc.querySelectorAll('[data-kh-src]')].filter(inSel);
-        if (!frs.length) return;
-        if (firstIdx == null) firstIdx = i;
-        const m = lineMap(pc, (el) => { const p = el.closest('[data-kh-src]'); return p && inSel(p); });
-        for (const [line, chars] of [...m.entries()].sort((a, b) => a[0] - b[0])) keys.push({ page: i, line, chars });
-      });
+      const keys = collectLines(pcs, inSel);
       if (keys.length) {
         const last = keys.at(-1);
         const pageMap = lineMap(pcs[last.page]);
         const used = Math.max(...pageMap.keys());
+        const perPage = new Map();
+        for (const k of keys) perPage.set(k.page, (perPage.get(k.page) ?? 0) + 1);
         out.para = {
           lines: keys.length,
           lastChars: last.chars,
-          pages: [...new Set(keys.map((k) => k.page))],
+          perPage: [...perPage.entries()], // [頁の通し番号, 行数]
           lastPage: last.page,
           lastLine: last.line,
-          room: L.linesPerPage - used,
-          firstIdx,
+          // 頁が一頁の行数に満たないまま終わっている（章の最後の頁・改ページの手前）時だけ意味がある
+          pageUsed: used,
+          firstIdx: keys[0].page,
+        };
+      }
+      // 選んだ段落が属する話（本文の行だけを数える。◆の行と前後の空きは数えない）
+      const ep = state.sel.ep;
+      const epKeys = collectLines(pcs, (el) => el.getAttribute('data-kh-src').startsWith(`${ep}:`));
+      if (epKeys.length) {
+        const a = epKeys[0];
+        const z = epKeys.at(-1);
+        const pagesSpanned = [...new Set(epKeys.map((k) => k.page))];
+        out.episode = {
+          id: ep,
+          textLines: epKeys.length,
+          // 紙面で始まりから終わりまでに占めている行（改ページで空いた行を含む）
+          spanLines: (z.page - a.page) * L.linesPerPage + (z.line - a.line) + 1,
+          start: a, end: z,
+          pages: pagesSpanned.length,
+          lastPageLines: z.line,
         };
       }
     }
     return out;
+  }
+
+  /** 条件に合う段落の字を、頁・行ごとに集める（頁順・行順） */
+  function collectLines(pcs, pred) {
+    const keys = [];
+    pcs.forEach((pc, i) => {
+      if (![...pc.querySelectorAll('[data-kh-src]')].some(pred)) return;
+      const m = lineMap(pc, (el) => { const p = el.closest('[data-kh-src]'); return p && pred(p); });
+      for (const [line, chars] of [...m.entries()].sort((x, y) => x[0] - y[0])) keys.push({ page: i, line, chars });
+    });
+    return keys;
+  }
+
+  const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
+  /** 行数を「n 頁と m 行」で言う */
+  function asPages(lines) {
+    const L = state.book.layout.linesPerPage;
+    const p = Math.floor(lines / L);
+    const r = lines % L;
+    if (!p) return `${r} 行`;
+    return r ? `${p} 頁と ${r} 行` : `${p} 頁ちょうど`;
+  }
+
+  /** 話の数字の文言。追い込み（run-in）と、話ごとに改頁（page）で言い方を変える */
+  function episodeText(e) {
+    const L = state.book.layout.linesPerPage;
+    const range = `p.${pageNo(e.start.page)} の ${e.start.line} 行目〜p.${pageNo(e.end.page)} の ${e.end.line} 行目`;
+    let body;
+    let occupied; // 目安と比べる行数
+    if (state.book.episodeBreak === 'page') {
+      body = `${e.pages} 頁（最後の頁は ${e.lastPageLines} 行）`;
+      occupied = (e.pages - 1) * L + e.lastPageLines;
+    } else {
+      body = `本文 ${e.textLines} 行（${asPages(e.textLines)}）`;
+      if (e.spanLines !== e.textLines) body += `、改ページの空きを含めて ${e.spanLines} 行`;
+      occupied = e.textLines;
+    }
+    const tt = targetText(occupied);
+    return `${range}／${body}${tt ? `／${tt}` : ''}`;
+  }
+
+  /**
+   * 一話あたりの目安（本の設定 episodeTarget）。上限として読む。
+   *   { "pages": 5 } … 一話は 5 頁まで   { "lines": 40 } … 一話は 40 行まで
+   * 書いていなければ何も出さない。
+   * 話ごとに改頁する本では、話の頁の何頁目・何行目で終わったかで言う。
+   * 追い込みの本では話が頁の途中から始まるので、本文の行数を頁ぶんの行数に換算して比べる。
+   */
+  function targetText(occupied) {
+    const t = state.book.episodeTarget;
+    if (!t || !(t.pages > 0 || t.lines > 0)) return '';
+    const L = state.book.layout.linesPerPage;
+    const limit = t.pages > 0 ? t.pages * L : t.lines;
+    const rest = limit - occupied;
+    const label = t.pages > 0 ? `${t.pages} 頁` : `${t.lines} 行`;
+    if (rest < 0) return `目安 ${label}を ${-rest} 行あふれ`;
+    if (state.book.episodeBreak === 'page' && t.pages > 0) {
+      const endPage = Math.ceil(occupied / L);
+      const endLine = occupied - (endPage - 1) * L;
+      return endPage === t.pages
+        ? `${endPage} 頁目の ${endLine} 行目で終わり・あと ${rest} 行`
+        : `${endPage} 頁目の ${endLine} 行目で終わり・目安 ${label}まで ${asPages(rest)}`;
+    }
+    return t.pages > 0
+      ? `目安 ${label}（本文 ${limit} 行）まで あと ${asPages(rest)}`
+      : `目安 ${label}まで あと ${rest} 行`;
   }
 
   function showNumbers() {
@@ -188,23 +265,43 @@
     const L = state.book.layout;
     if (!s) return;
     const p = s.para;
+    const roomRow = ui.nRoom.closest('tr');
+    roomRow.hidden = true;
     if (p) {
-      ui.nLines.textContent = `${p.lines} 行`;
+      const split = p.perPage.length > 1
+        ? `（${p.perPage.map(([pg, n]) => `p.${pageNo(pg)} に ${n} 行`).join('・')}）`
+        : `（p.${pageNo(p.lastPage)}）`;
+      ui.nLines.textContent = `${p.lines} 行${split}`;
       ui.nLast.textContent = `${p.lastChars} 字 ／ ${L.charsPerLine}`;
-      const where = p.pages.length > 1 ? `p.${pageNo(p.pages[0])}→p.${pageNo(p.pages.at(-1))} にまたがる。` : `p.${pageNo(p.lastPage)}。`;
-      ui.nRoom.textContent = `${where}段落の終わりは ${p.lastLine} 行目、頁にあと ${p.room} 行`;
+      // 頁が一頁の行数に満たずに終わっている時だけ（章の最後の頁・改ページの手前）
+      if (p.pageUsed < L.linesPerPage) {
+        roomRow.hidden = false;
+        ui.nRoom.textContent = `p.${pageNo(p.lastPage)} は ${p.pageUsed} 行で終わり、あと ${L.linesPerPage - p.pageUsed} 行入る`;
+      }
     } else {
-      ui.nLines.textContent = ui.nLast.textContent = ui.nRoom.textContent = '－';
+      ui.nLines.textContent = ui.nLast.textContent = '－';
     }
+    // 話ごとに改頁する本では、話の最後の頁の残りがそのまま使えるので、段落の位置に関わらず出す
+    const e = s.episode;
+    if (state.book.episodeBreak === 'page' && e && e.lastPageLines < L.linesPerPage) {
+      roomRow.hidden = false;
+      ui.nRoom.textContent = `この話の最後の頁 p.${pageNo(e.end.page)} は ${e.lastPageLines} 行で終わり、あと ${L.linesPerPage - e.lastPageLines} 行入る`;
+    }
+    ui.nEp.textContent = s.episode ? episodeText(s.episode) : '－';
     ui.nPages.textContent = `${s.pages} 頁（p.${s.firstPage}〜p.${s.lastPage}、章扉を含む）`;
     ui.nEnd.textContent = s.endLine == null ? '－' : `p.${pageNo(s.endPageIndex)} の ${s.endLine} 行目 ／ ${L.linesPerPage}`;
     const b = state.baseline;
     if (b && s.endLine != null && b.endLine != null) {
       const total = (s.endPageIndex - b.endPageIndex) * L.linesPerPage + (s.endLine - b.endLine);
       const dp = s.pages - b.pages;
-      const sign = (n) => (n > 0 ? `+${n}` : `${n}`);
       const paraD = p && b.para ? `段落 ${sign(p.lines - b.para.lines)} 行・` : '';
-      ui.nDelta.innerHTML = `${paraD}編の終わり <span class="${total > 0 ? 'up' : total < 0 ? 'down' : ''}">${sign(total)} 行</span>・頁数 ${sign(dp)}`;
+      let epD = '';
+      if (s.episode && b.episode) {
+        epD = state.book.episodeBreak === 'page'
+          ? `この話 ${sign(s.episode.pages - b.episode.pages)} 頁（最後の頁 ${sign(s.episode.lastPageLines - b.episode.lastPageLines)} 行）・`
+          : `この話 ${sign(s.episode.textLines - b.episode.textLines)} 行・`;
+      }
+      ui.nDelta.innerHTML = `${paraD}${epD}編の終わり <span class="${total > 0 ? 'up' : total < 0 ? 'down' : ''}">${sign(total)} 行</span>・頁数 ${sign(dp)}`;
     } else {
       ui.nDelta.textContent = '－';
     }

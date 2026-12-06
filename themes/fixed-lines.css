@@ -1,4 +1,4 @@
-/* vivlio-kumihan 試しの組み方（--trial-lines）：紙と見開きの画面だけ。common.css・print.css の後ろに並べる
+/* vivlio-kumihan 自前の折り返し（縦書きの本の既定）：紙と見開きの画面だけ。common.css・print.css の後ろに並べる
  * 行の折れ目と頁の切れ目は道具（src/fixed.js）が決めてある。ここは「そのまま並べる」ための指定だけ。
  *   - 一行が一つの <p class="kh-ln">。改行させず、行の太さは行送りに固定（ルビでも太らない）
  *   - 頁は .kh-pg ごとに強制的に改ページ。頁の中では割らせない

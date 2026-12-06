@@ -1,20 +1,29 @@
-// 巻物の試し（住所に ?lines=tool を付けた時だけ読む）：折り返しをブラウザに任せず、見開き・紙と同じ src/linebreak.js で決める。
+// 巻物の折り返し：ブラウザに任せず、見開き・紙と同じ src/linebreak.js で決める。
 //   - 段落はブラウザに折らせず（nowrap）、道具が決めた折れ目に「折れ目の印」（中身の無い要素。保存の時は何も書かない）を挟む
 //   - 折り直すのは、手を止めた時（既定 600 ミリ秒）だけ。日本語の変換中は折り直さない。打っている間は、その行が下へ伸びるだけ
 //   - カーソルは「段落の頭から何字目か」で覚え、折り直した後に同じ所へ戻す
-// 何も付けなければ読まれず、巻物は今まで通り。
+// 本が自前の折り返しで組む時（縦書きで、話の題を出さない本。/api/book の lines が 'own'）だけ働く。
+// 住所に ?lines=browser を付けると読まれず、今まで通りブラウザが折る（昔の ?lines=tool は、付けていないのと同じ）。
 import { breakTokens } from '/lib/linebreak.js';
 
 const IDLE = 600;
 const state = window.__maki;
 const paper = document.getElementById('paper');
+
+// 本の設定が届くのを待ってから決める（今の工房より前のサーバーは lines を返さないので、その時は昔の ?lines=tool の時だけ）
+while (!state.book) await new Promise((r) => setTimeout(r, 30));
+const asked = new URLSearchParams(location.search).get('lines');
+const on = state.book.lines === 'own' || (state.book.lines === undefined && asked === 'tool');
+
 const style = document.createElement('style');
 style.textContent = `
 #paper p { white-space: nowrap; text-align: start; }
 #paper .kh-brk::after { content: "\\A"; white-space: pre; }
 `;
-document.head.append(style);
-document.documentElement.classList.add('kh-lines-tool');
+if (on) {
+  document.head.append(style);
+  document.documentElement.classList.add('kh-lines-tool');
+}
 
 const isBrk = (n) => n.nodeType === 1 && n.classList.contains('kh-brk');
 
@@ -130,19 +139,22 @@ function schedule() {
 function observe() {
   observer.observe(paper, { childList: true, subtree: true, characterData: true });
 }
-observer = new MutationObserver((list) => {
-  for (const m of list) {
-    const n = m.target.nodeType === 1 ? m.target : m.target.parentElement;
-    if (n === paper) { for (const p of paper.children) if (p.tagName === 'P') dirtyPs.add(p); continue; }
-    const p = n?.closest?.('p');
-    if (p && paper.contains(p)) dirtyPs.add(p);
-  }
-  // 開いた直後（段落を丸ごと入れ替えた時）はすぐ、打っている時は手を止めてから
-  if (list.some((m) => m.target === paper && m.addedNodes.length > 1)) { clearTimeout(timer); flush(); } else schedule();
-});
-paper.addEventListener('compositionstart', () => { composing = true; clearTimeout(timer); });
-paper.addEventListener('compositionend', () => { composing = false; schedule(); });
-observe();
-// 既に開いている話があれば、今の段落を全部折る
-for (const p of paper.children) if (p.tagName === 'P') dirtyPs.add(p);
-flush();
+if (on) start();
+function start() {
+  observer = new MutationObserver((list) => {
+    for (const m of list) {
+      const n = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      if (n === paper) { for (const p of paper.children) if (p.tagName === 'P') dirtyPs.add(p); continue; }
+      const p = n?.closest?.('p');
+      if (p && paper.contains(p)) dirtyPs.add(p);
+    }
+    // 開いた直後（段落を丸ごと入れ替えた時）はすぐ、打っている時は手を止めてから
+    if (list.some((m) => m.target === paper && m.addedNodes.length > 1)) { clearTimeout(timer); flush(); } else schedule();
+  });
+  paper.addEventListener('compositionstart', () => { composing = true; clearTimeout(timer); });
+  paper.addEventListener('compositionend', () => { composing = false; schedule(); });
+  observe();
+  // 既に開いている話があれば、今の段落を全部折る
+  for (const p of paper.children) if (p.tagName === 'P') dirtyPs.add(p);
+  flush();
+}

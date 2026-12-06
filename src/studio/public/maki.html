@@ -58,7 +58,8 @@
   </span>
 </footer>
 <script src="/static/maki.js"></script>
-<!-- 試し：住所に ?lines=tool を付けた時だけ、折り返しを src/linebreak.js で決める（maki-lines.js）。付けなければ何もしない -->
-<script type="module">if (new URLSearchParams(location.search).get('lines') === 'tool') import('/static/maki-lines.js');</script>
+<!-- 折り返しを見開き・紙と同じ src/linebreak.js で決める（maki-lines.js。縦書きで、話の題を出さない本の既定）。
+     住所に ?lines=browser を付けると読まず、今まで通りブラウザが折る -->
+<script type="module">if (new URLSearchParams(location.search).get('lines') !== 'browser') import('/static/maki-lines.js');</script>
 </body>
 </html>

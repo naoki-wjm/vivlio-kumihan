@@ -31,7 +31,7 @@
     currentP: null,
   };
   window.__maki = state; // 機械で確かめる時の覗き口
-  state.drawMarks = () => drawMarks(); // 試しの折り方（maki-lines.js、?lines=tool の時だけ）が折り直した後に呼ぶ
+  state.drawMarks = () => drawMarks(); // 自前の折り方（maki-lines.js）が折り直した後に呼ぶ
 
   // ---- 記法 ⇔ 紙面 ----
   const HAN = '\\p{Script=Han}々〆〇ヶヵ';

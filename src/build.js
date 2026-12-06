@@ -59,6 +59,7 @@ export const hrefFor = (parts) => {
     episode: (ep) => `${h.body(parts[ep.partIndex - 1])}#ep-${ep.id}`,
     single: (ep) => `ep-${ep.id}.html`,
     fixed: (p) => `part-${p.id}-fixed.html`,
+    singleFixed: (ep) => `ep-${ep.id}-fixed.html`,
   };
   return h;
 };
@@ -78,11 +79,13 @@ export function generate(book, opts = {}) {
   const layout = computeLayout(book.layout);
   const hrefOf = hrefFor(parts);
 
-  if (opts.trialLines && (book.showEpisodeTitles ?? true)) throw new Error('試しの組み方（--trial-lines）は、話の題を出す本をまだ扱いません');
+  // 折り返し：縦書きの本は道具が決める（既定）。横書き・話の題を出す本・--browser-lines はブラウザ任せ（理由を出す）
+  const lineMode = lineModeOf(book, opts);
+  const own = lineMode.mode === 'own';
   // 歯止め：一頁の行数ぶんの行・一行の字数が判型に入らない時は、崩れた頁を組まずに止まる
-  const fit = opts.trialLines ? fitProblems(layout) : [];
-  if (fit.length) throw new Error(`試しの組み方（--trial-lines）で組めません。本の設定の数字を直してください：\n  ${fit.join('\n  ')}`);
-  let trialPlans = null;
+  const fit = own ? fitProblems(layout) : [];
+  if (fit.length) throw new Error(`自前の折り返しで組めません。本の設定の数字を直してください（今までの組み方で組むなら --browser-lines）：\n  ${fit.join('\n  ')}`);
+  let plans = null;
   let written = 0;
   const produced = new Set();
   const w = (name, content) => {
@@ -118,14 +121,16 @@ export function generate(book, opts = {}) {
     w(hrefOf.body(p), partBodyHtml(book, p, eps));
     // 一話だけを組む試し用（--only 話id）。頁の位置は本番と違う
     for (const e of eps) w(hrefOf.single(e.ep), partBodyHtml(book, p, [e]));
-    // 試しの組み方（--trial-lines）：行と頁を道具が決めた本文。紙と見開きの画面だけが使う
-    if (opts.trialLines) {
+    // 自前の折り返し：行と頁を道具が決めた本文。紙と見開きの画面だけが使う（電子は今まで通りの段落）
+    if (own) {
       const plan = planPart(book, layout, p);
       w(hrefOf.fixed(p), fixedPartBodyHtml(book, p, plan));
-      (trialPlans ??= {})[p.id] = planSummary(plan);
+      (plans ??= {})[p.id] = planSummary(plan);
+      // 一話だけを組む時（--only 話id）は、その話だけの版も
+      for (const e of eps) if (e.ep.id === opts.only) w(hrefOf.singleFixed(e.ep), fixedPartBodyHtml(book, p, planPart(book, layout, { ...p, episodes: [e.ep] })));
     }
   }
-  if (trialPlans) writeIfChanged(path.join(outDir, 'trial-lines-plan.json'), JSON.stringify(trialPlans));
+  if (plans) writeIfChanged(path.join(outDir, 'lines-plan.json'), JSON.stringify(plans));
   w('../print-layout.css', printCss(layout, parts, book));
   w('../epub-layout.css', epubCss(layout, book));
   // 画面（studio）用: 絵の場所をサーバーの道筋で書いた版
@@ -157,19 +162,47 @@ export function generate(book, opts = {}) {
     for (const p of parts) entries.push(...partEntries(p));
   }
 
-  return { parts, orderSource, warnings, outDir, htmlDir, layout, entries, scope, genMs, written, source: src, hrefOf, trialLines: !!trialPlans };
+  return { parts, orderSource, warnings, outDir, htmlDir, layout, entries, scope, genMs, written, source: src, hrefOf, lineMode, ownLines: own };
+}
+
+/**
+ * 折り返しをどちらが決めるか。
+ *   own: 道具（src/linebreak.js・src/fixed.js）が行と頁を決める。縦書きの本の既定
+ *   browser: 今まで通りブラウザ（Vivliostyle）に任せる。横書きの本・話の題を出す本・--browser-lines の時
+ * @returns {{ mode: 'own'|'browser', reason: string, asked?: boolean }} reason は人に見せる理由（own の時は空）。asked は --browser-lines で選んだ時
+ */
+export function lineModeOf(book, opts = {}) {
+  if (opts.browserLines) return { mode: 'browser', reason: '--browser-lines が付いています', asked: true };
+  if (!isVertical(book)) return { mode: 'browser', reason: '横書きの本は、折り返しをブラウザに任せます' };
+  if (book.showEpisodeTitles ?? true) return { mode: 'browser', reason: '話の題を出す本は、自前の折り返しでまだ組めません' };
+  return { mode: 'own', reason: '' };
+}
+
+/** 縦書きの本か。今の工房の紙面（themes/common.css）は縦書きだけで、横書きの本は writingMode に horizontal-tb と書く本 */
+export function isVertical(book) {
+  return !/^horizontal/i.test(book.writingMode ?? 'vertical-rl');
+}
+
+/** 組み方を一行で（どちらで組んだかを、組むたびに見せる） */
+export function lineModeText(lineMode) {
+  return lineMode.mode === 'own' ? '折り返し: 自前（行と頁を道具が決める）' : `折り返し: ブラウザ任せ（${lineMode.reason}）`;
 }
 
 export function writeConfig(book, g, format) {
   const themes = format === 'pdf'
     ? [path.join(ROOT, 'themes', 'common.css'), path.join(ROOT, 'themes', 'print.css'), path.join(g.outDir, 'print-layout.css')]
     : [path.join(ROOT, 'themes', 'common.css'), path.join(ROOT, 'themes', 'epub.css'), path.join(g.outDir, 'epub-layout.css')];
-  // 試しの組み方は紙だけ。本文を道具が割った版に差し替え、並べるだけの CSS を足す
-  const trial = g.trialLines && format === 'pdf';
-  if (trial) themes.push(path.join(ROOT, 'themes', 'fixed-lines.css'));
-  const bodyToFixed = new Map(g.parts.map((p) => [g.hrefOf.body(p), g.hrefOf.fixed(p)]));
-  const entries = trial ? g.entries.map((e) => (bodyToFixed.has(e.path) ? { ...e, path: bodyToFixed.get(e.path) } : e)) : g.entries;
-  const suffix = `${g.scope === 'all' ? '' : `.${g.scope}`}${trial ? '.trial-lines' : ''}`;
+  // 自前の折り返しは紙だけ。本文を道具が割った版に差し替え、並べるだけの CSS を足す
+  const fixed = g.ownLines && format === 'pdf';
+  if (fixed) themes.push(path.join(ROOT, 'themes', 'fixed-lines.css'));
+  const toFixed = new Map([
+    ...g.parts.map((p) => [g.hrefOf.body(p), g.hrefOf.fixed(p)]),
+    ...g.parts.flatMap((p) => p.episodes).map((ep) => [g.hrefOf.single(ep), g.hrefOf.singleFixed(ep)]),
+  ]);
+  const entries = fixed ? g.entries.map((e) => (toFixed.has(e.path) ? { ...e, path: toFixed.get(e.path) } : e)) : g.entries;
+  // --browser-lines で組んだ紙は名前で分ける（既定の紙を上書きしない）
+  const asked = format === 'pdf' && !!g.lineMode.asked;
+  const suffix = `${g.scope === 'all' ? '' : `.${g.scope}`}${asked ? '.browser-lines' : ''}`;
   const outFile = path.join(g.outDir, `${book.slug}${suffix}.${format}`);
   const config = {
     title: book.title,

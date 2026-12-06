@@ -2,14 +2,14 @@
 // vivlio-kumihan の入口。
 //   node src/cli.js <本の設定フォルダ or book.json> [--format pdf,epub] [--only <編id|話id>] [--parallel]
 //                   [--source auto|copy|original] [--html-only] [--inspect] [--studio [--port 13300]]
-//                   [--trial-lines]（試し：行と頁を道具が決めた紙面。紙と見開きの画面だけ）
+//                   [--browser-lines]（折り返しを今まで通りブラウザに任せる。縦書きの本は、付けなければ道具が行と頁を決める）
 // 例: node src/cli.js books-local/mybook --only 01-03
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, now, sec, loadBook, findBrowser, generate, writeConfig, runVivliostyle } from './build.js';
+import { ROOT, now, sec, loadBook, findBrowser, generate, writeConfig, runVivliostyle, lineModeText } from './build.js';
 import { inspectLayout } from './inspect.js';
 
-const USAGE = '使い方: node src/cli.js <本の設定フォルダ> [--format pdf,epub] [--only <編id|話id>] [--parallel] [--source auto|copy|original] [--html-only] [--inspect] [--studio [--port N]] [--trial-lines]';
+const USAGE = '使い方: node src/cli.js <本の設定フォルダ> [--format pdf,epub] [--only <編id|話id>] [--parallel] [--source auto|copy|original] [--html-only] [--inspect] [--studio [--port N]] [--browser-lines]';
 
 function parseArgs(argv) {
   const opts = { formats: ['pdf', 'epub'], only: null, htmlOnly: false, book: null, parallel: false, source: 'auto', port: 13300 };
@@ -21,7 +21,8 @@ function parseArgs(argv) {
     else if (a === '--parallel') opts.parallel = true;
     else if (a === '--inspect') opts.inspect = true;
     else if (a === '--studio') opts.studio = true;
-    else if (a === '--trial-lines') opts.trialLines = true;
+    else if (a === '--browser-lines') opts.browserLines = true;
+    else if (a === '--trial-lines') { /* 昔の印（試しの組み方）。今は既定なので何もしない */ }
     else if (a === '--port') opts.port = Number(argv[++i]);
     else if (a === '--source') opts.source = argv[++i];
     else if (a === '--help' || a === '-h') opts.help = true;
@@ -48,6 +49,7 @@ function printSummary(g) {
     }
   }
   console.log(`HTML 生成: ${sec(g.genMs)}s（書き換え ${g.written} 件）→ ${g.htmlDir}`);
+  console.log(lineModeText(g.lineMode));
 }
 
 async function main() {
@@ -60,7 +62,7 @@ async function main() {
 
   if (opts.studio) {
     const { startStudio } = await import('./studio/server.js');
-    await startStudio(book, { port: opts.port, trialLines: !!opts.trialLines });
+    await startStudio(book, { port: opts.port, browserLines: !!opts.browserLines });
     return;
   }
 
@@ -120,7 +122,7 @@ async function main() {
   } else {
     for (const j of jobs) results.push({ ...j, ...(await runVivliostyle(j.file, browser, j.f)) });
   }
-  const timing = { scope: g.scope, source: g.source.kind, htmlSec: Number(sec(g.genMs)), totalSec: Number(sec(now() - t0 + g.genMs)), formats: {} };
+  const timing = { scope: g.scope, source: g.source.kind, lines: g.lineMode.mode, htmlSec: Number(sec(g.genMs)), totalSec: Number(sec(now() - t0 + g.genMs)), formats: {} };
   for (const r of results) {
     timing.formats[r.f] = { sec: Number(sec(r.ms)), output: r.outFile, marks: r.marks.map((m) => [Number(sec(m.at)), m.line.slice(0, 120)]) };
     console.log(`${r.f}: ${sec(r.ms)}s → ${r.outFile}`);

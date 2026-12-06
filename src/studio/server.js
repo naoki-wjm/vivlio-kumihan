@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { ROOT, now, sec, generate, hrefFor } from '../build.js';
 import { loadManuscripts } from '../manuscript.js';
-import { copyDirOf, ensureCopy, replaceLines, readLines } from '../source.js';
+import { copyDirOf, ensureCopy, replaceLines, readLines, readBody as readEpisodeBody, replaceBody } from '../source.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, 'public');
@@ -83,14 +83,20 @@ export async function startStudio(book, { port = 13300, host = '127.0.0.1' } = {
     return p;
   };
   const bundle = coreBundle();
+  // 見開きの画面が数えた、各話の始まり（頁・行）と本文の行数。巻物の目安の線に使う（出力フォルダに置く）
+  const startsFile = () => path.join(g.outDir, 'episode-starts.json');
+  const readStarts = () => { try { return JSON.parse(fs.readFileSync(startsFile(), 'utf8')); } catch { return {}; } };
 
   const bookInfo = () => {
     const h = hrefFor(g.parts);
     return {
       title: book.title,
+      combineMarks: !!book.combineMarks,
       layout: {
         charsPerLine: g.layout.charsPerLine,
         linesPerPage: g.layout.linesPerPage,
+        // 行送り ÷ 字の大きさ（巻物の行間に使う）
+        lineRatio: g.layout.pitch / g.layout.font,
         // 画面の拡大率を決めるための、塗り足し込みの頁の大きさ（mm）
         pageWidthMm: g.layout.W + 2 * (g.layout.bleed || 0),
         pageHeightMm: g.layout.H + 2 * (g.layout.bleed || 0),
@@ -116,6 +122,7 @@ export async function startStudio(book, { port = 13300, host = '127.0.0.1' } = {
       const url = new URL(req.url, `http://${host}`);
       const p = url.pathname;
       if (req.method === 'GET' && (p === '/' || p === '/index.html')) return sendFile(res, path.join(PUBLIC, 'index.html'));
+      if (req.method === 'GET' && (p === '/maki' || p === '/maki/')) return sendFile(res, path.join(PUBLIC, 'maki.html'));
       if (req.method === 'GET' && p === '/favicon.ico') return res.writeHead(204).end();
       if (req.method === 'GET' && p.startsWith('/static/')) return sendFile(res, safeJoin(PUBLIC, p.slice('/static/'.length)));
       if (req.method === 'GET' && p === '/vivliostyle.js') {
@@ -133,6 +140,39 @@ export async function startStudio(book, { port = 13300, host = '127.0.0.1' } = {
         const start = Number(url.searchParams.get('start'));
         const end = Number(url.searchParams.get('end') ?? start);
         return sendJson(res, 200, { ep: ep.id, title: ep.title, start, end, text: readLines(ep.path, start, end) });
+      }
+
+      // 一話まるごと（巻物の画面）
+      if (req.method === 'GET' && p === '/api/episode') {
+        const id = url.searchParams.get('ep');
+        const ep = epById().get(id);
+        if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
+        const part = g.parts.find((x) => x.episodes.includes(ep));
+        const { body, bodyLine } = readEpisodeBody(ep.path);
+        return sendJson(res, 200, { ep: ep.id, title: ep.title, partTitle: part?.title ?? '', body, bodyLine, measured: readStarts()[ep.id] ?? null });
+      }
+      if (req.method === 'POST' && p === '/api/episode') {
+        const body = JSON.parse(await readBody(req));
+        const ep = epById().get(body.ep);
+        if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
+        const file = assertInCopy(ep.path);
+        const t0 = now();
+        let r;
+        try {
+          r = replaceBody(file, String(body.expected), String(body.text));
+        } catch (e) {
+          if (e.code === 'CONFLICT') return sendJson(res, 409, { error: e.message });
+          throw e;
+        }
+        g = generate(book, { source: 'copy' });
+        console.log(`保存 ${ep.id} 本文まるごと（${sec(now() - t0)}s）`);
+        return sendJson(res, 200, { ok: true, body: r.body });
+      }
+      if (req.method === 'POST' && p === '/api/starts') {
+        const body = JSON.parse(await readBody(req));
+        const all = { ...readStarts(), ...(body.episodes ?? {}) };
+        fs.writeFileSync(startsFile(), JSON.stringify(all, null, 1));
+        return sendJson(res, 200, { ok: true });
       }
 
       if (req.method === 'POST' && p === '/api/para') {

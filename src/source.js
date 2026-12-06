@@ -99,6 +99,39 @@ export function replaceLines(file, start, end, expected, text) {
   return { start, end: start + newTexts.length - 1 };
 }
 
+const FRONT_RE = /^(﻿?---\n[\s\S]*?\n---\n?)/;
+
+/** 写しの原稿を、フロントマター（そのままの字）と本文（改行は \n にそろえる）に分けて読む */
+export function readBody(file) {
+  const raw = fs.readFileSync(file, 'utf8');
+  const norm = raw.replace(/\r\n?/g, '\n');
+  const m = norm.match(FRONT_RE);
+  const head = m ? m[1] : '';
+  return { head, body: norm.slice(head.length), bodyLine: (head.match(/\n/g) ?? []).length, crlf: /\r\n/.test(raw) };
+}
+
+/**
+ * 写しの原稿の本文をまるごと書き換える。フロントマターには触らない。
+ * expected（開いた時の本文）と今の本文が違えば書かない。改行コードは元の原稿に合わせる。
+ * 末尾の改行の数は元のままにする（画面の側では末尾の空行を持たないため）。
+ */
+export function replaceBody(file, expected, text) {
+  const { head, body, crlf } = readBody(file);
+  if (expected != null && body !== expected) {
+    const err = new Error('原稿が、開いた時から変わっています（別の所で直された？）');
+    err.code = 'CONFLICT';
+    err.current = body;
+    throw err;
+  }
+  const tail = body.match(/\n*$/)[0];
+  let out = head + text.replace(/\r\n?/g, '\n').replace(/\n*$/, '') + tail;
+  if (crlf) out = out.replace(/\n/g, '\r\n');
+  const tmp = `${file}.kumihan-tmp`;
+  fs.writeFileSync(tmp, out, 'utf8');
+  fs.renameSync(tmp, file);
+  return { body: readBody(file).body };
+}
+
 /** 写しの行（0 始まり、start〜end）を読む */
 export function readLines(file, start, end) {
   const lines = fs.readFileSync(file, 'utf8').split(/\r\n|\n/);

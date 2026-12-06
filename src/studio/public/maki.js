@@ -1,0 +1,734 @@
+// 巻物：スマホで一話を縦書きのまま打つ画面。Vivliostyle は使わず、ブラウザの縦書きにじかに打つ。
+// 一行の字数で折り返し、行は左へ続く。めくらずに横へ流し、一頁の行数ごとにうっすら線を引く。
+// 原稿の記法（|漢字《かんじ》・二つ続きの！？・［＃…］）は、紙面では一つの塊として見せ、保存する時に元の字へ戻す。
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const ui = {
+    list: $('list'), listBody: $('list-body'), scroll: $('scroll'), sheet: $('sheet'), paper: $('paper'), marks: $('marks'),
+    title: $('ep-title'), saveState: $('save-state'), pos: $('pos'), total: $('total'),
+    toList: $('to-list'), rubyBtn: $('ruby-btn'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'),
+    rubyBox: $('ruby-box'), rubyBase: $('ruby-base'), rubyText: $('ruby-text'), rubyOk: $('ruby-ok'), rubyRemove: $('ruby-remove'), rubyCancel: $('ruby-cancel'), rubyAdjust: $('ruby-adjust'),
+  };
+  const SAVE_DELAY = 1200; // 手を止めてから保存までのミリ秒
+
+  const state = {
+    book: null,
+    ep: null, // { id, title, measured }
+    saved: null, // サーバーにある本文（開いた時・保存した時の中身）
+    tail: [], // 最後の段落の後ろの空行
+    bar: '|', // 新しく付けるルビの縦棒（原稿で多い方）
+    composing: false,
+    timer: null,
+    busy: false,
+    pending: false,
+    readOnly: false,
+    zoom: Number(localStorage.getItem('kumihan.maki.zoom') ?? 1),
+    fs: 16,
+    pitch: 32,
+    lastRange: null, // 最後に選ばれていた範囲（ボタンを押すと選択が消える端末のため）
+    rubyTarget: null, // 直している <ruby>
+    currentP: null,
+  };
+  window.__maki = state; // 機械で確かめる時の覗き口
+
+  // ---- 記法 ⇔ 紙面 ----
+  const HAN = '\\p{Script=Han}々〆〇ヶヵ';
+  const TOKEN_RE = new RegExp(
+    `([|｜])([^|｜《》\\n]+)《([^》\\n]+)》|([${HAN}]+)《([^》\\n]+)》|(?<![！？!?])([！？!?]{2})(?![！？!?])|(［＃[^］\\n]*］)`,
+    'gu',
+  );
+  const isAll = (re, s) => s.length > 0 && [...s].every((c) => re.test(c));
+  const HAN_ONE = new RegExp(`[${HAN}]`, 'u');
+
+  function makeRuby(base, rt, bar) {
+    const r = document.createElement('ruby');
+    r.contentEditable = 'false';
+    r.dataset.raw = `${bar}${base}《${rt}》`;
+    r.dataset.bar = bar;
+    r.append(base);
+    const t = document.createElement('rt');
+    t.textContent = rt;
+    r.append(t);
+    return r;
+  }
+
+  /** 原稿の一行を、紙面の段落の中身にする */
+  function renderLine(text) {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of text.matchAll(TOKEN_RE)) {
+      if (m.index > last) frag.append(text.slice(last, m.index));
+      if (m[1]) frag.append(makeRuby(m[2], m[3], m[1]));
+      else if (m[4]) frag.append(makeRuby(m[4], m[5], ''));
+      else if (m[6] && state.book.combineMarks) {
+        const s = document.createElement('span');
+        s.className = 'tcy';
+        s.contentEditable = 'false';
+        s.dataset.raw = m[6];
+        s.textContent = m[6].replace(/！/g, '!').replace(/？/g, '?');
+        frag.append(s);
+      } else if (m[7]) {
+        const s = document.createElement('span');
+        s.className = 'note';
+        s.contentEditable = 'false';
+        s.dataset.raw = m[7];
+        s.textContent = m[7];
+        frag.append(s);
+      } else frag.append(m[0]);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) frag.append(text.slice(last));
+    return frag;
+  }
+
+  /** 紙面の段落の中身を、原稿の字に戻す */
+  function serializeNode(node, out) {
+    for (const n of node.childNodes) {
+      if (n.nodeType === Node.TEXT_NODE) out.push(n.data);
+      else if (n.nodeType !== Node.ELEMENT_NODE) continue;
+      else if (n.dataset?.raw != null) out.push(n.dataset.raw);
+      else if (n.tagName === 'BR') { if (n.nextSibling) out.push('\n'); } // 末尾の <br> は空の段落の詰め物
+      else serializeNode(n, out);
+    }
+    return out;
+  }
+  const lineOf = (p) => serializeNode(p, []).join('').replace(/​/g, '');
+
+  /**
+   * 本文 → 紙面。空でない行を一つの段落（<p>）にし、手前の空行は data-pre に覚えておく（紙面には出さない。
+   * 見開きの組版でも空行は詰めるため）。
+   */
+  function renderBody(body) {
+    const lines = body.split('\n');
+    const frag = document.createDocumentFragment();
+    let pre = [];
+    for (const line of lines) {
+      if (!line.trim()) { pre.push(line); continue; }
+      const p = document.createElement('p');
+      p.dataset.pre = JSON.stringify(pre);
+      p.append(renderLine(line));
+      frag.append(p);
+      pre = [];
+    }
+    state.tail = pre;
+    return frag;
+  }
+
+  function serializeBody() {
+    const out = [];
+    for (const p of ui.paper.childNodes) {
+      if (p.nodeType === Node.TEXT_NODE) { if (p.data) out.push(...state.defaultPre, p.data); continue; }
+      if (p.nodeType !== Node.ELEMENT_NODE || p.tagName === 'BR') continue;
+      let pre = [];
+      try { pre = JSON.parse(p.dataset.pre ?? 'null') ?? null; } catch { pre = null; }
+      // 新しくできた段落（Enter で分けた等）は、原稿でいちばん多い段落の間（空行の数）に合わせる
+      if (!Array.isArray(pre)) pre = p === ui.paper.firstElementChild ? [] : state.defaultPre;
+      out.push(...pre, lineOf(p));
+    }
+    out.push(...state.tail);
+    return out.join('\n');
+  }
+
+  // ---- 大きさ・目安の線・頁番号 ----
+  /**
+   * 字の大きさの元にする高さ。キーボードが出ていない時の紙面の高さで、向き（縦・横）ごとに一番大きく見えた値を覚える。
+   * キーボードの出入りで画面の高さの通知が変わっても（Android の Chrome）、小さい方へは決して直さない。
+   */
+  // 向きは画面の縦横比では決めない（Android ではキーボードで縦長が横長に見えるため）
+  const orient = () => {
+    const t = screen.orientation?.type;
+    if (t) return t.startsWith('landscape') ? 'land' : 'port';
+    return Math.abs(window.orientation ?? 0) === 90 ? 'land' : 'port';
+  };
+  function baseHeight() {
+    const key = `kumihan.maki.h.${orient()}`;
+    const now = ui.scroll.clientHeight;
+    const keep = Number(localStorage.getItem(key) ?? 0);
+    // 端末の画面の高さを超える値は、他の端末の覚えなので捨てる
+    const max = Math.max(screen.width, screen.height);
+    const h = keep > 0 && keep <= max ? Math.max(keep, now) : now;
+    if (h !== keep) localStorage.setItem(key, String(h));
+    return h;
+  }
+
+  function fit() {
+    const L = state.book.layout;
+    const h = baseHeight();
+    // 一行（字数ぶん）＋上下の余白（約 2.4 字ぶん）が、画面の高さに収まる大きさ
+    const base = Math.max(8, Math.floor(h / (L.charsPerLine + 2.4)));
+    state.fs = Math.max(8, Math.round(base * state.zoom));
+    state.pitch = state.fs * L.lineRatio;
+    const root = document.documentElement.style;
+    root.setProperty('--fs', `${state.fs}px`);
+    root.setProperty('--ratio', String(L.lineRatio));
+    root.setProperty('--cpl', String(L.charsPerLine));
+    root.setProperty('--page', `${state.pitch * L.linesPerPage}px`);
+    root.setProperty('--shift', `${state.pitch * (startLine() - 1)}px`);
+    drawMarks();
+  }
+
+  /** 話の 1 行目が、頁の何行目に当たるか（追い込みの本で見開きが数えてあれば、その値） */
+  const startLine = () => state.ep?.measured?.line ?? 1;
+  const startPage = () => state.ep?.measured?.page ?? null;
+
+  /** 画面の座標 x の行が、話の頭から何行目（0 始まり）か */
+  function lineIndexAt(x) {
+    const right = ui.paper.getBoundingClientRect().right;
+    return Math.floor((right - x) / state.pitch);
+  }
+
+  /** 行の通し番号（話の頭から 0 始まり）→ 頁と行 */
+  function pageLine(idx) {
+    const L = state.book.layout.linesPerPage;
+    const abs = idx + startLine() - 1;
+    const pg = Math.floor(abs / L);
+    const sp = startPage();
+    // 本の通し頁が分からない時は、話の中の頁で言う（通し頁と取り違えないように）
+    const line = (abs % L) + 1;
+    return { text: sp != null ? `p.${sp + pg} の ${line} 行目` : `この話の ${pg + 1} 頁目・${line} 行目` };
+  }
+
+  /** 本文の行数：中身のある段落が占める行の合計（空の段落は数えない） */
+  function countLines() {
+    let n = 0;
+    let all = 0;
+    for (const p of ui.paper.children) {
+      const w = Math.round(p.getBoundingClientRect().width / state.pitch);
+      all += w;
+      if (lineOf(p).trim()) n += w;
+    }
+    return { text: n, all };
+  }
+
+  function asPages(lines) {
+    const L = state.book.layout.linesPerPage;
+    const p = Math.floor(lines / L);
+    const r = lines % L;
+    if (!p) return `${r} 行`;
+    return r ? `${p} 頁と ${r} 行` : `${p} 頁ちょうど`;
+  }
+
+  let marksTimer = null;
+  function drawMarksSoon() {
+    clearTimeout(marksTimer);
+    marksTimer = setTimeout(drawMarks, 250);
+  }
+  /** 頁の境目ごとに頁番号を置く（紙面の外の層。編集の中身には入れない） */
+  function drawMarks() {
+    if (!state.ep) return;
+    const L = state.book.layout.linesPerPage;
+    const { text, all } = countLines();
+    const sheet = ui.sheet.getBoundingClientRect();
+    const paper = ui.paper.getBoundingClientRect();
+    const frag = document.createDocumentFragment();
+    const first = L - startLine() + 1; // 最初の頁に入る行数
+    const label = (k) => {
+      const sp = startPage();
+      return sp != null ? `p.${sp + k}` : `この話の ${k + 1} 頁目`;
+    };
+    // 最初の頁の頭（話の頭）
+    const put = (x, txt) => {
+      const s = document.createElement('span');
+      s.textContent = txt;
+      s.style.left = `${x - sheet.left}px`;
+      s.style.top = `${paper.bottom - sheet.top - 1.4 * state.fs}px`;
+      frag.append(s);
+    };
+    put(paper.right - state.pitch / 2, `${label(0)}${startLine() > 1 ? ` の ${startLine()} 行目から` : ''}`);
+    for (let k = 1, x = first; x < all; k++, x += L) put(paper.right - x * state.pitch - state.pitch / 2, label(k));
+    ui.marks.replaceChildren(frag);
+    ui.total.textContent = `この話 ${text} 行（${asPages(text)}）`;
+  }
+
+  // ---- 今どこ ----
+  function caretRect() {
+    const sel = getSelection();
+    if (!sel.rangeCount || !ui.paper.contains(sel.anchorNode)) return null;
+    const r = sel.getRangeAt(0).cloneRange();
+    r.collapse(true);
+    let rect = r.getClientRects()[0];
+    if (!rect || (!rect.width && !rect.height)) {
+      // 空の段落・段落の頭などで矩形が取れない時は、隣の字か段落の箱で代用する
+      const node = r.startContainer;
+      if (node.nodeType === Node.TEXT_NODE && node.data.length) {
+        const rr = document.createRange();
+        const k = Math.min(r.startOffset, node.data.length - 1);
+        rr.setStart(node, k); rr.setEnd(node, k + 1);
+        rect = rr.getClientRects()[0];
+      }
+      if (!rect) {
+        let el = node.nodeType === Node.ELEMENT_NODE ? (node.childNodes[r.startOffset] ?? node) : node.parentElement;
+        if (el.nodeType !== Node.ELEMENT_NODE) el = el.parentElement;
+        rect = (el.closest('p') ?? el).getBoundingClientRect();
+        rect = { left: rect.right - state.pitch, right: rect.right };
+      }
+    }
+    return rect;
+  }
+  function showPos() {
+    const rect = caretRect();
+    if (!rect) return;
+    const idx = lineIndexAt((rect.left + rect.right) / 2);
+    const pl = pageLine(Math.max(0, idx));
+    ui.pos.textContent = pl.text;
+  }
+
+  // ---- 保存 ----
+  function dirty() {
+    if (state.readOnly) return;
+    clearTimeout(state.timer);
+    if (state.composing) return;
+    ui.saveState.textContent = '入力中…';
+    state.timer = setTimeout(save, SAVE_DELAY);
+  }
+
+  async function save() {
+    clearTimeout(state.timer);
+    if (!state.ep || state.composing || state.readOnly) return;
+    const text = serializeBody();
+    if (text === state.saved) { ui.saveState.textContent = '保存済み'; return; }
+    if (state.busy) { state.pending = true; return; }
+    state.busy = true;
+    ui.saveState.textContent = '保存中…';
+    try {
+      const res = await fetch('/api/episode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ep: state.ep.id, expected: state.saved, text }),
+      });
+      const j = await res.json();
+      if (res.status === 409) {
+        state.readOnly = true;
+        ui.paper.contentEditable = 'false';
+        ui.saveState.textContent = '他所で直されています。開き直してください';
+        return;
+      }
+      if (!res.ok) throw new Error(j.error ?? res.statusText);
+      state.saved = j.body;
+      ui.saveState.textContent = `保存 ${new Date().toLocaleTimeString().slice(0, 5)}`;
+    } catch (e) {
+      ui.saveState.textContent = `保存できません: ${e.message}`;
+    } finally {
+      state.busy = false;
+      if (state.pending) { state.pending = false; dirty(); }
+    }
+  }
+
+  // ---- 開く ----
+  async function openEpisode(id) {
+    if (state.ep) await save();
+    const r = await fetch(`/api/episode?ep=${encodeURIComponent(id)}`).then((x) => x.json());
+    state.ep = { id: r.ep, title: r.title, measured: r.measured };
+    state.saved = r.body;
+    state.readOnly = false;
+    const bars = { '|': (r.body.match(/\|/g) ?? []).length, '｜': (r.body.match(/｜/g) ?? []).length };
+    state.bar = bars['｜'] > bars['|'] ? '｜' : '|';
+    ui.paper.replaceChildren(renderBody(r.body));
+    if (!ui.paper.firstElementChild) {
+      // 本文が空の話：打ち始められるよう空の段落を一つ置く（保存の時は空行として戻る）
+      const p = document.createElement('p');
+      p.dataset.pre = JSON.stringify(state.tail.slice(0, -1));
+      p.append(document.createElement('br'));
+      ui.paper.append(p);
+      state.tail = []; // 最後の空行は、この空の段落そのものになる
+    }
+    // 段落の間の空行の、いちばん多い形
+    const freq = new Map();
+    for (const p of [...ui.paper.children].slice(1)) freq.set(p.dataset.pre, (freq.get(p.dataset.pre) ?? 0) + 1);
+    const top = [...freq].sort((a, b) => b[1] - a[1])[0];
+    state.defaultPre = top ? JSON.parse(top[0]) : [''];
+    // 記法の行き帰りが合わない原稿は、壊さないよう読むだけにする
+    const back = serializeBody();
+    if (back !== r.body) {
+      state.readOnly = true;
+      ui.paper.contentEditable = 'false';
+      ui.saveState.textContent = '記法を戻せない所があるため、読むだけで開きました';
+      console.warn('roundtrip mismatch', { back, body: r.body });
+    } else {
+      ui.paper.contentEditable = 'true';
+      ui.saveState.textContent = '';
+    }
+    ui.title.textContent = `${r.partTitle}　${r.title}`;
+    document.title = `${r.title} ― ビブリオ組版`;
+    ui.list.hidden = true;
+    ui.scroll.hidden = false;
+    ui.rubyBtn.disabled = false;
+    if (location.hash !== `#ep=${id}`) history.replaceState(null, '', `#ep=${id}`);
+    fit();
+    ui.scroll.scrollLeft = 0;
+    ui.pos.textContent = '－';
+  }
+
+  async function showList() {
+    if (state.ep) await save();
+    state.ep = null;
+    hideRuby();
+    ui.scroll.hidden = true;
+    ui.list.hidden = false;
+    ui.rubyBtn.disabled = true;
+    ui.title.textContent = state.book.title;
+    ui.pos.textContent = '－';
+    ui.total.textContent = '';
+    history.replaceState(null, '', location.pathname);
+    const frag = document.createDocumentFragment();
+    for (const part of state.book.parts) {
+      const h = document.createElement('h2');
+      h.textContent = part.title;
+      frag.append(h);
+      part.episodes.forEach((ep, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.ep = ep.id;
+        b.innerHTML = `<span class="num">${String(i + 1).padStart(2, '0')}</span>`;
+        b.append(ep.title);
+        b.addEventListener('click', () => openEpisode(ep.id));
+        frag.append(b);
+      });
+    }
+    ui.listBody.replaceChildren(frag);
+  }
+
+  // ---- ルビ ----
+  /** 紙面の今の選択（カーソルだけの時も）。ボタンを押して選択が紙面から外れた端末では、最後に紙面にあった物 */
+  function currentRange() {
+    const sel = getSelection();
+    if (sel.rangeCount && ui.paper.contains(sel.anchorNode)) return sel.getRangeAt(0).cloneRange();
+    return state.lastRange?.cloneRange() ?? null;
+  }
+
+  /** 範囲の端を、段落の中の文字の位置（text ノードと位置）に寄せる。塊（ルビなど）の際なら隣の text ノードへ */
+  function textPoint(node, offset, prefer) {
+    if (node.nodeType === Node.TEXT_NODE) return { node, offset };
+    const before = node.childNodes[offset - 1];
+    const after = node.childNodes[offset];
+    if (prefer !== 'after' && before?.nodeType === Node.TEXT_NODE) return { node: before, offset: before.data.length };
+    if (after?.nodeType === Node.TEXT_NODE) return { node: after, offset: 0 };
+    if (before?.nodeType === Node.TEXT_NODE) return { node: before, offset: before.data.length };
+    return null;
+  }
+
+  /**
+   * 何も選んでいない時の親字：カーソルの直前の漢字の連なり（途中・直後ならその連なり全体）。
+   * 直前が漢字でなければ直後の連なり。どちらも無ければ、カーソルの位置（空の範囲）。
+   * 漢字の決め方は、原稿の「縦棒なしルビ」と同じ（々〆〇ヶヵ を含む）。
+   */
+  function autoRange(caret) {
+    const pt = textPoint(caret.startContainer, caret.startOffset);
+    if (!pt) return caret;
+    const { node, offset } = pt;
+    const s = node.data;
+    const han = (i) => i >= 0 && i < s.length && HAN_ONE.test(s[i]);
+    let a = offset;
+    let b = offset;
+    if (han(offset - 1)) { while (han(a - 1)) a--; while (han(b)) b++; }
+    else if (han(offset)) { while (han(b)) b++; }
+    const r = document.createRange();
+    r.setStart(node, a);
+    r.setEnd(node, b);
+    return r;
+  }
+
+  /** 選んだ範囲の色付け（紙面の中身には手を入れない） */
+  function markRange(r) {
+    if (!window.CSS?.highlights || typeof Highlight === 'undefined') return;
+    if (r && !r.collapsed) CSS.highlights.set('kh-ruby', new Highlight(r));
+    else CSS.highlights.delete('kh-ruby');
+  }
+
+  function openRubyForSelection() {
+    if (state.readOnly || !state.ep) return;
+    let range = currentRange();
+    if (!range) { flash('ルビを付ける所にカーソルを置いてください'); return; }
+    // 隣り合う text ノードを一つにまとめておく（範囲を一字ずつ伸ばすため）。変換中でない時だけ
+    const pEl = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement).closest('p');
+    if (pEl && !state.composing) pEl.normalize(); // Range は DOM の決まりで位置が付いてくる
+    if (range.collapsed) range = autoRange(range);
+    const p1 = pEl;
+    const p2 = (range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement).closest('p');
+    const frag = range.cloneContents();
+    const base = frag.textContent;
+    if (!p1 || p1 !== p2 || frag.querySelector('[data-raw]') || /[|｜《》\n]/.test(base)) {
+      flash('一つの段落の中の、ルビの無い字を選んでください');
+      return;
+    }
+    state.rubyTarget = null;
+    state.rubyRange = range;
+    ui.rubyBase.value = base;
+    ui.rubyBase.readOnly = false; // 誤字ならここで直せる（付ける時に紙面の字も置き換わる）
+    ui.rubyText.value = '';
+    ui.rubyRemove.hidden = true;
+    ui.rubyAdjust.hidden = false;
+    ui.rubyOk.textContent = '付ける';
+    ui.rubyBox.hidden = false;
+    markRange(range);
+    ui.rubyText.focus();
+  }
+
+  /** 親字の範囲を一字ずつ動かす。edge: 'start' | 'end'、d: 前(-1)／後ろ(+1) */
+  function adjustRange(edge, d) {
+    const r = state.rubyRange;
+    if (!r) return;
+    const s = textPoint(r.startContainer, r.startOffset, 'after');
+    const e = textPoint(r.endContainer, r.endOffset);
+    if (!s || !e || s.node !== e.node) { flash('ルビの塊をまたいでは動かせません'); return; }
+    let a = s.offset;
+    let b = e.offset;
+    if (edge === 'start') a += d; else b += d;
+    if (a < 0 || b > s.node.data.length || a > b) return;
+    if (/[\n]/.test(s.node.data.slice(a, b))) return;
+    r.setStart(s.node, a);
+    r.setEnd(s.node, b);
+    ui.rubyBase.value = r.toString();
+    markRange(r);
+  }
+
+  function openRubyForElement(r) {
+    if (state.readOnly) return;
+    state.rubyTarget = r;
+    state.rubyRange = null;
+    r.classList.add('sel');
+    const rt = r.querySelector('rt');
+    ui.rubyBase.value = [...r.childNodes].filter((n) => n !== rt).map((n) => n.textContent).join('');
+    ui.rubyBase.readOnly = false;
+    ui.rubyText.value = rt?.textContent ?? '';
+    ui.rubyRemove.hidden = false;
+    ui.rubyAdjust.hidden = true;
+    ui.rubyOk.textContent = '直す';
+    ui.rubyBox.hidden = false;
+    ui.rubyText.focus();
+  }
+
+  function hideRuby() {
+    ui.rubyBox.hidden = true;
+    for (const el of ui.paper.querySelectorAll('ruby.sel')) el.classList.remove('sel');
+    state.rubyTarget = null;
+    state.rubyRange = null;
+    markRange(null);
+  }
+
+  function placeCaretAfter(node) {
+    const r = document.createRange();
+    r.setStartAfter(node);
+    r.collapse(true);
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+
+  function applyRuby() {
+    const base = ui.rubyBase.value;
+    const rt = ui.rubyText.value.trim();
+    if (!rt || /[《》\n]/.test(rt)) { flash('読みを入れてください（《》は使えません）'); return; }
+    if (!base) { flash('親字を入れてください'); return; }
+    if (/[|｜《》\n]/.test(base)) { flash('親字に使えない字があります'); return; }
+    let node;
+    if (state.rubyTarget) {
+      const old = state.rubyTarget;
+      // 縦棒の無いルビは、親字が漢字だけのままで、前の字が漢字でない時だけ、縦棒なしのまま残す
+      const prev = old.previousSibling?.nodeType === Node.TEXT_NODE ? old.previousSibling.data.slice(-1) : '';
+      const keepBare = old.dataset.bar === '' && isAll(HAN_ONE, base) && !HAN_ONE.test(prev);
+      node = makeRuby(base, rt, keepBare ? '' : (old.dataset.bar || state.bar));
+      old.replaceWith(node);
+    } else if (state.rubyRange) {
+      // 親字の欄を書き換えていれば、紙面の字もその字に置き換わる（範囲が空なら、カーソルの位置に入る）
+      node = makeRuby(base, rt, state.bar);
+      const r = state.rubyRange;
+      const p = (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement).closest('p');
+      r.deleteContents();
+      r.insertNode(node);
+      p?.normalize();
+      // 前後に空の text ノードが残らないように
+      for (const n of [node.previousSibling, node.nextSibling]) if (n?.nodeType === Node.TEXT_NODE && !n.data) n.remove();
+    }
+    hideRuby();
+    if (node) { ui.paper.focus(); placeCaretAfter(node); }
+    dirty();
+    drawMarksSoon();
+  }
+
+  function removeRuby() {
+    const r = state.rubyTarget;
+    if (!r) return;
+    const base = ui.rubyBase.value;
+    const t = document.createTextNode(base);
+    r.replaceWith(t);
+    hideRuby();
+    ui.paper.focus();
+    placeCaretAfter(t);
+    dirty();
+    drawMarksSoon();
+  }
+
+  let flashTimer = null;
+  function flash(msg) {
+    ui.saveState.textContent = msg;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => { if (ui.saveState.textContent === msg) ui.saveState.textContent = ''; }, 2500);
+  }
+
+  // ---- 段落を離れたら、打ち込まれた記法（|漢字《かんじ》・！？ など）を塊に直す ----
+  const RAW_HINT = /《|[！？!?]{2}|［＃/;
+  function settleParagraph(p) {
+    if (!p || !p.isConnected || state.composing) return;
+    let hasRawText = false;
+    const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) if (!n.parentElement.closest('[data-raw]') && RAW_HINT.test(n.data)) { hasRawText = true; break; }
+    if (!hasRawText) return;
+    p.replaceChildren(renderLine(lineOf(p)));
+  }
+
+  // ---- 出来事 ----
+  ui.paper.addEventListener('compositionstart', () => { state.composing = true; clearTimeout(state.timer); });
+  ui.paper.addEventListener('compositionend', () => { state.composing = false; dirty(); drawMarksSoon(); });
+  ui.paper.addEventListener('input', (e) => {
+    requestAnimationFrame(keepCaretInView); // 見えている間は何もしない
+    if (e.isComposing || state.composing) { drawMarksSoon(); return; }
+    dirty();
+    drawMarksSoon();
+  });
+  ui.paper.addEventListener('beforeinput', (e) => {
+    // 太字などの書式は原稿に無いので受け付けない
+    if (e.inputType.startsWith('format')) e.preventDefault();
+  });
+  ui.paper.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const text = (e.clipboardData?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n');
+    document.execCommand('insertText', false, text);
+  });
+  ui.paper.addEventListener('click', (e) => {
+    const r = e.target.closest?.('ruby');
+    if (r && ui.paper.contains(r)) { e.preventDefault(); openRubyForElement(r); }
+  });
+  document.addEventListener('selectionchange', () => {
+    const sel = getSelection();
+    if (!sel.rangeCount || !ui.paper.contains(sel.anchorNode)) return;
+    state.lastRange = sel.getRangeAt(0).cloneRange();
+    const node = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+    const p = node.closest('p');
+    if (p !== state.currentP) {
+      const prev = state.currentP;
+      state.currentP = p;
+      settleParagraph(prev);
+    }
+    requestAnimationFrame(showPos);
+  });
+  // ボタンを押しても紙面の選択が消えないように
+  for (const b of [ui.rubyBtn, ui.zoomIn, ui.zoomOut]) b.addEventListener('mousedown', (e) => e.preventDefault());
+  ui.rubyBtn.addEventListener('click', openRubyForSelection);
+  ui.rubyOk.addEventListener('click', applyRuby);
+  ui.rubyRemove.addEventListener('click', removeRuby);
+  ui.rubyCancel.addEventListener('click', () => { hideRuby(); ui.paper.focus(); });
+  // 読みの欄の Enter で「付ける」。変換を確定する Enter では付けない。
+  // Safari は確定の Enter の前に compositionend を出すので、isComposing だけでなく keyCode 229 と直後の時刻でも見分ける
+  let inputComposing = false;
+  let compositionEndAt = 0;
+  for (const el of [ui.rubyText, ui.rubyBase]) {
+    el.addEventListener('compositionstart', () => { inputComposing = true; });
+    el.addEventListener('compositionend', () => { inputComposing = false; compositionEndAt = performance.now(); });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        if (e.isComposing || inputComposing || e.keyCode === 229 || performance.now() - compositionEndAt < 80) return;
+        e.preventDefault();
+        applyRuby();
+      }
+      if (e.key === 'Escape') hideRuby();
+    });
+  }
+  ui.rubyAdjust.addEventListener('mousedown', (e) => e.preventDefault()); // 読みの欄からキーボードを外さない
+  ui.rubyAdjust.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-edge]');
+    if (b) adjustRange(b.dataset.edge, Number(b.dataset.d));
+  });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'r' && state.ep && !ui.scroll.hidden) {
+      e.preventDefault(); // 再読み込みの代わりにルビ
+      openRubyForSelection();
+    }
+  });
+  ui.toList.addEventListener('click', showList);
+  const setZoom = (z) => {
+    state.zoom = Math.round(Math.max(0.5, Math.min(2, z)) * 10) / 10;
+    localStorage.setItem('kumihan.maki.zoom', String(state.zoom));
+    fit();
+  };
+  ui.zoomIn.addEventListener('click', () => setZoom(state.zoom + 0.1));
+  ui.zoomOut.addEventListener('click', () => setZoom(state.zoom - 0.1));
+  // 字の大きさは、開いた時・「小」「大」・縦横の回転の時だけ決める。
+  // 画面の高さの通知（キーボードの出入り）では決め直さない。高さが縮んだ間は紙面を指でずらして届く。
+  let lastOrient = orient();
+  const onOrient = () => {
+    if (!state.ep || orient() === lastOrient) return;
+    lastOrient = orient();
+    setTimeout(fit, 300); // 回転の後、高さが落ち着いてから
+  };
+  screen.orientation?.addEventListener?.('change', onOrient);
+  addEventListener('orientationchange', onOrient);
+  let resizeTimer = null;
+  const onViewport = () => {
+    if (!state.ep) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { drawMarks(); keepCaretInView(); }, 150);
+  };
+  addEventListener('resize', onViewport);
+  window.visualViewport?.addEventListener('resize', onViewport);
+
+  /**
+   * iOS：キーボードが出ても画面の高さ（レイアウトの側）は変わらず、見えている範囲（visual viewport）だけが縮む。
+   * その時だけ、画面全体（題の帯・紙面・下の帯）を見えている範囲に合わせて置き直し、下の帯をキーボードのすぐ上へ付ける。
+   * Android の Chrome はキーボードで画面の高さそのものが縮む（resizes-content）ので、見えている範囲と画面の高さが同じになり、ここは何もしない。
+   * 指で拡大している時（scale ≠ 1）も何もしない。
+   */
+  let vvFrame = 0;
+  function fitToVisual() {
+    vvFrame = 0;
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const covered = innerHeight - vv.height; // キーボードなどで隠れている高さ
+    const root = document.documentElement.style;
+    if (Math.abs(vv.scale - 1) < 0.01 && covered > 40) {
+      root.setProperty('--app-h', `${vv.height}px`);
+      root.setProperty('--app-top', `${vv.offsetTop}px`);
+      document.body.classList.add('vv-fit');
+    } else if (document.body.classList.contains('vv-fit')) {
+      document.body.classList.remove('vv-fit');
+      root.removeProperty('--app-h');
+      root.removeProperty('--app-top');
+    }
+  }
+  const fitToVisualSoon = () => { if (!vvFrame) vvFrame = requestAnimationFrame(() => { fitToVisual(); onViewport(); }); };
+  window.visualViewport?.addEventListener('resize', fitToVisualSoon);
+  window.visualViewport?.addEventListener('scroll', fitToVisualSoon);
+  // iOS は見えている範囲を合わせる時に文書ごと送ることがあるので、送られたら置き直す
+  addEventListener('scroll', () => { if (document.body.classList.contains('vv-fit') && scrollY) fitToVisualSoon(); });
+
+  /**
+   * カーソルのある所が、紙面の見えている範囲（キーボードを除く）から外れていたら、見える所へ寄せる。
+   * 外れている時だけ動かすので、見えている間は打っても紙面は動かない。
+   */
+  function keepCaretInView() {
+    const rect = caretRect();
+    if (!rect || rect.top == null) return;
+    const box = ui.scroll.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const bottom = Math.min(box.bottom, vv ? vv.offsetTop + vv.height : box.bottom);
+    const margin = state.fs * 1.5;
+    if (rect.bottom > bottom - margin / 3) ui.scroll.scrollTop += rect.bottom - bottom + margin;
+    else if (rect.top < box.top + margin / 3) ui.scroll.scrollTop -= box.top - rect.top + margin;
+    if (rect.left < box.left) ui.scroll.scrollLeft -= box.left - rect.left + state.pitch;
+    else if (rect.right > box.right) ui.scroll.scrollLeft += rect.right - box.right + state.pitch;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); });
+  addEventListener('pagehide', () => save());
+
+  async function boot() {
+    try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch { /* 無い時はそのまま */ }
+    state.book = await fetch('/api/book').then((r) => r.json());
+    const m = location.hash.match(/^#ep=([\w-]+)/);
+    if (m) await openEpisode(m[1]);
+    else await showList();
+    state.ready = true;
+  }
+  boot().catch((e) => { ui.saveState.textContent = `起動できません: ${e.message}`; console.error(e); });
+})();

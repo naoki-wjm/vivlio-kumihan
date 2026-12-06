@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>ビブリオ組版 ― 巻物</title>
+<link rel="stylesheet" href="/static/maki.css">
+</head>
+<body>
+<header id="top">
+  <button id="to-list" type="button" title="話の一覧へ">一覧</button>
+  <span id="ep-title">ビブリオ組版</span>
+  <span id="save-state"></span>
+</header>
+
+<!-- 話の一覧 -->
+<section id="list" class="view">
+  <div id="list-body">読み込み中…</div>
+</section>
+
+<!-- 巻物 -->
+<section id="scroll" class="view" hidden>
+  <div id="sheet">
+    <div id="marks" aria-hidden="true"></div>
+    <div id="paper" contenteditable="true" spellcheck="false" autocapitalize="off" autocorrect="off"></div>
+  </div>
+</section>
+
+<!-- ルビの欄（window.prompt は使わない） -->
+<div id="ruby-box" hidden>
+  <label>親字 <input id="ruby-base" type="text" autocomplete="off"></label>
+  <div id="ruby-adjust" class="row adjust" title="親字の範囲を一字ずつ動かす">
+    <span>前</span>
+    <button type="button" data-edge="start" data-d="-1">＋</button>
+    <button type="button" data-edge="start" data-d="1">−</button>
+    <span>後ろ</span>
+    <button type="button" data-edge="end" data-d="1">＋</button>
+    <button type="button" data-edge="end" data-d="-1">−</button>
+  </div>
+  <label>読み <input id="ruby-text" type="text" autocomplete="off" enterkeyhint="done"></label>
+  <div class="row">
+    <button id="ruby-ok" type="button">付ける</button>
+    <button id="ruby-remove" type="button">外す</button>
+    <button id="ruby-cancel" type="button">やめる</button>
+  </div>
+</div>
+
+<footer id="bottom">
+  <span class="info">
+    <span id="pos">－</span>
+    <span id="total"></span>
+  </span>
+  <span class="tools">
+    <button id="ruby-btn" type="button" title="選んだ字にルビ（Ctrl/⌘+R）">ルビ</button>
+    <button id="zoom-out" type="button" title="字を小さく">小</button>
+    <button id="zoom-in" type="button" title="字を大きく">大</button>
+  </span>
+</footer>
+<script src="/static/maki.js"></script>
+</body>
+</html>

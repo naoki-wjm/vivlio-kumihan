@@ -346,6 +346,47 @@
     if (keep && state.sel && state.stats.para) goToIndex(state.stats.para.firstIdx);
     else goToIndex(keep ? prevEpage : 0);
     showNumbers();
+    setTimeout(() => reportEpisodes(index).catch((e) => console.warn('reportEpisodes', e)), 0);
+  }
+
+  /**
+   * この編の各話が、見開きの組版で何頁の何行目から始まり、本文が何行あるかを数えてサーバーへ渡す。
+   * 巻物（スマホの紙面）が、頁の目安の線を見開きと同じ所に引くのに使う。
+   */
+  async function reportEpisodes(index) {
+    if (index !== state.partIndex) return;
+    const pcs = containers();
+    const eps = new Map(); // 話 id → { first:{page,line}, lines:Set }
+    pcs.forEach((pc, i) => {
+      if (!pc.querySelector('[data-kh-src]')) return;
+      withVisible(pc, () => {
+        const area = pc.querySelector('[data-vivliostyle-page-area-container]');
+        if (!area) return;
+        const ar = area.getBoundingClientRect();
+        const pitch = ar.width / state.book.layout.linesPerPage;
+        const range = document.createRange();
+        for (const p of pc.querySelectorAll('p[data-kh-src]')) {
+          const id = p.getAttribute('data-kh-src').split(':')[0];
+          const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+          let n;
+          while ((n = walker.nextNode())) {
+            if (n.parentElement.closest('rt, rp')) continue;
+            for (let k = 0; k < n.data.length; k++) {
+              range.setStart(n, k);
+              range.setEnd(n, k + 1);
+              const r = range.getClientRects()[0];
+              if (!r || (r.width === 0 && r.height === 0)) continue;
+              const line = Math.floor((ar.right - (r.left + r.right) / 2) / pitch) + 1;
+              let e = eps.get(id);
+              if (!e) eps.set(id, (e = { first: { page: pageNo(i), line }, lines: new Set() }));
+              e.lines.add(`${i}:${line}`);
+            }
+          }
+        }
+      });
+    });
+    const episodes = Object.fromEntries([...eps].map(([id, e]) => [id, { page: e.first.page, line: e.first.line, textLines: e.lines.size }]));
+    await fetch('/api/starts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ episodes }) });
   }
 
   function recomputeStarts() {

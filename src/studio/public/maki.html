@@ -10,6 +10,7 @@
 <header id="top">
   <button id="to-list" type="button" title="話の一覧へ">一覧</button>
   <span id="ep-title">ビブリオ組版</span>
+  <button id="to-spread" type="button" title="この話の今の所を、見開き（頁の形）で見る" hidden>見開き</button>
   <span id="save-state"></span>
 </header>
 
@@ -57,5 +58,7 @@
   </span>
 </footer>
 <script src="/static/maki.js"></script>
+<!-- 試し：住所に ?lines=tool を付けた時だけ、折り返しを src/linebreak.js で決める（maki-lines.js）。付けなければ何もしない -->
+<script type="module">if (new URLSearchParams(location.search).get('lines') === 'tool') import('/static/maki-lines.js');</script>
 </body>
 </html>

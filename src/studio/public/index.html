@@ -2,7 +2,8 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>組版工房</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ビブリオ組版</title>
 <link rel="stylesheet" href="/static/studio.css">
 </head>
 <body>
@@ -12,15 +13,20 @@
   <span id="pageinfo">…</span>
   <button id="next" title="次の見開き（→）">▶</button>
   <span id="status">準備中…</span>
+  <span id="warn" hidden></span>
   <label class="right">組み直しまで <input id="delay" type="number" min="200" max="5000" step="100" value="800"> ミリ秒</label>
 </header>
 <main>
   <div id="viewer-wrap"><div id="viewer"></div></div>
   <aside id="panel">
-    <div id="para-head">段落をクリックすると、ここで原稿が開きます</div>
+    <div class="panel-head">
+      <div id="para-head">段落をクリックすると、ここで原稿が開きます</div>
+      <button id="panel-close" type="button" title="欄を閉じる">閉じる</button>
+    </div>
     <textarea id="editor" disabled spellcheck="false"></textarea>
     <div class="row">
       <button id="revert" disabled title="この段落を開いた時の文に戻す">開いた時に戻す</button>
+      <a id="to-maki" class="button" hidden title="この話を巻物（縦書きの紙面に直に打つ画面）で開く">巻物で開く</a>
       <span id="save-state"></span>
     </div>
     <table id="nums">

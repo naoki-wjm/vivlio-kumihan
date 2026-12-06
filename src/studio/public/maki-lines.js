@@ -1,0 +1,148 @@
+// 巻物の試し（住所に ?lines=tool を付けた時だけ読む）：折り返しをブラウザに任せず、見開き・紙と同じ src/linebreak.js で決める。
+//   - 段落はブラウザに折らせず（nowrap）、道具が決めた折れ目に「折れ目の印」（中身の無い要素。保存の時は何も書かない）を挟む
+//   - 折り直すのは、手を止めた時（既定 600 ミリ秒）だけ。日本語の変換中は折り直さない。打っている間は、その行が下へ伸びるだけ
+//   - カーソルは「段落の頭から何字目か」で覚え、折り直した後に同じ所へ戻す
+// 何も付けなければ読まれず、巻物は今まで通り。
+import { breakTokens } from '/lib/linebreak.js';
+
+const IDLE = 600;
+const state = window.__maki;
+const paper = document.getElementById('paper');
+const style = document.createElement('style');
+style.textContent = `
+#paper p { white-space: nowrap; text-align: start; }
+#paper .kh-brk::after { content: "\\A"; white-space: pre; }
+`;
+document.head.append(style);
+document.documentElement.classList.add('kh-lines-tool');
+
+const isBrk = (n) => n.nodeType === 1 && n.classList.contains('kh-brk');
+
+/** 段落の中身を、組みの単位に分ける。字は一つずつ、ルビ・縦中横・注記は塊のまま */
+function tokensOf(p) {
+  const out = [];
+  const walk = (node) => {
+    for (const n of node.childNodes) {
+      if (n.nodeType === 3) {
+        for (let k = 0; k < n.data.length; k++) {
+          const c = n.data[k];
+          if (c === '​') continue;
+          out.push({ text: c, width: 1, node: n, offset: k });
+        }
+      } else if (n.nodeType === 1) {
+        if (isBrk(n) || n.tagName === 'BR') continue;
+        if (n.tagName === 'RUBY') {
+          const base = [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.data).join('');
+          out.push({ text: base, width: Math.max(1, [...base].length), ruby: true, el: n });
+        } else if (n.classList.contains('tcy')) out.push({ text: n.textContent, width: 1, tcy: true, el: n });
+        else if (n.dataset.raw != null) out.push({ text: n.textContent, width: Math.max(1, [...n.textContent].length), el: n });
+        else walk(n);
+      }
+    }
+  };
+  walk(p);
+  return out;
+}
+
+/** カーソルの位置を「段落の頭から何単位目か」で言う（字は一つ、塊も一つ、折れ目の印は数えない） */
+function caretUnits(p) {
+  const sel = getSelection();
+  if (!sel.rangeCount || !p.contains(sel.anchorNode)) return null;
+  const r = sel.getRangeAt(0);
+  const pre = document.createRange();
+  pre.selectNodeContents(p);
+  pre.setEnd(r.startContainer, r.startOffset);
+  const frag = pre.cloneContents();
+  const tmp = document.createElement('p');
+  tmp.append(frag);
+  return tokensOf(tmp).length;
+}
+
+function placeCaret(p, units) {
+  const toks = tokensOf(p);
+  const range = document.createRange();
+  if (units >= toks.length) {
+    const last = toks.at(-1);
+    if (!last) return;
+    if (last.node) range.setStart(last.node, last.offset + 1);
+    else range.setStartAfter(last.el);
+  } else {
+    const t = toks[units];
+    if (t.node) range.setStart(t.node, t.offset);
+    else range.setStartBefore(t.el);
+  }
+  range.collapse(true);
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+const mark = () => {
+  const s = document.createElement('span');
+  s.className = 'kh-brk';
+  s.contentEditable = 'false';
+  s.dataset.raw = ''; // 保存の時は何も書かない（maki.js の serializeNode）
+  return s;
+};
+
+let observer = null;
+function rebreak(p) {
+  if (!p.isConnected) return;
+  const units = caretUnits(p);
+  for (const b of [...p.querySelectorAll('.kh-brk')]) b.remove();
+  p.normalize();
+  const cpl = state.book.layout.charsPerLine;
+  const lines = breakTokens(tokensOf(p), cpl);
+  // 後ろの行から挟む（前で割った字の位置がずれないように）
+  for (const line of lines.slice(1).reverse()) {
+    const t = line.tokens[0];
+    if (t.node) {
+      const rest = t.offset > 0 ? t.node.splitText(t.offset) : t.node;
+      rest.before(mark());
+    } else t.el.before(mark());
+  }
+  if (units != null) placeCaret(p, units);
+}
+
+let timer = null;
+const dirtyPs = new Set();
+let composing = false;
+function flush() {
+  if (composing || !state.book) return;
+  observer.disconnect();
+  // 折り直しでカーソルを置き直すと、WebKit（iPhone）は紙面を頭の側へ送るので、紙面の位置を元へ戻す
+  const sc = document.getElementById('scroll');
+  const left = sc?.scrollLeft;
+  const top = sc?.scrollTop;
+  try {
+    for (const p of dirtyPs) rebreak(p);
+    dirtyPs.clear();
+  } finally {
+    observe();
+  }
+  if (sc) { sc.scrollLeft = left; sc.scrollTop = top; }
+  state.drawMarks?.();
+}
+function schedule() {
+  clearTimeout(timer);
+  timer = setTimeout(flush, IDLE);
+}
+function observe() {
+  observer.observe(paper, { childList: true, subtree: true, characterData: true });
+}
+observer = new MutationObserver((list) => {
+  for (const m of list) {
+    const n = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+    if (n === paper) { for (const p of paper.children) if (p.tagName === 'P') dirtyPs.add(p); continue; }
+    const p = n?.closest?.('p');
+    if (p && paper.contains(p)) dirtyPs.add(p);
+  }
+  // 開いた直後（段落を丸ごと入れ替えた時）はすぐ、打っている時は手を止めてから
+  if (list.some((m) => m.target === paper && m.addedNodes.length > 1)) { clearTimeout(timer); flush(); } else schedule();
+});
+paper.addEventListener('compositionstart', () => { composing = true; clearTimeout(timer); });
+paper.addEventListener('compositionend', () => { composing = false; schedule(); });
+observe();
+// 既に開いている話があれば、今の段落を全部折る
+for (const p of paper.children) if (p.tagName === 'P') dirtyPs.add(p);
+flush();

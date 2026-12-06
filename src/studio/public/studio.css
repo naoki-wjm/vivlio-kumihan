@@ -1,3 +1,8 @@
+html {
+  /* スマホのブラウザが字を勝手に大きくすると、紙面の組みが PC と変わる（頁数がずれる）ので止める */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 html, body {
   margin: 0;
   height: 100%;
@@ -25,6 +30,13 @@ body {
 }
 #status {
   color: #666;
+}
+#warn {
+  color: #a32;
+  font-weight: bold;
+}
+[hidden] {
+  display: none !important;
 }
 main {
   flex: 1;
@@ -94,6 +106,115 @@ main {
 }
 .up { color: #b33; }
 .down { color: #236; }
+
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.panel-head #para-head {
+  flex: 1;
+}
+#panel-close,
+#to-maki {
+  display: none;
+}
+a.button {
+  font: inherit;
+  font-size: 13px;
+  padding: 2px 8px;
+  border: 1px solid #999;
+  border-radius: 3px;
+  background: #f4f4f4;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ---- スマホ：縦に持った時（幅の狭い画面）。上に見開き、下に欄。ページごと指でずらす ----
+   切り替えは studio.js が画面の寸法と向きで決める（body の class）。PC（wide）はここに当たらない */
+body.narrow,
+body.low {
+  font-size: 13px;
+}
+body.narrow #bar,
+body.low #bar {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 6px;
+}
+body.narrow #bar .right,
+body.low #bar .right {
+  display: none; /* 組み直しまでの待ちは PC で変える */
+}
+body.narrow #part,
+body.low #part {
+  max-width: 9em;
+}
+body.narrow #status,
+body.low #status {
+  font-size: 11px;
+}
+body.narrow #to-maki:not([hidden]),
+body.low #to-maki:not([hidden]) {
+  display: inline-block;
+}
+html:has(body.narrow) {
+  height: auto;
+}
+body.narrow {
+  height: auto;
+  min-height: 100%;
+  display: block;
+}
+body.narrow main {
+  display: block;
+}
+body.narrow #viewer-wrap {
+  height: var(--spread-h, 60vw); /* 見開きの縦横比から studio.js が決める */
+}
+body.narrow #panel {
+  width: auto;
+  border-left: none;
+  border-top: 1px solid #ccc;
+  overflow: visible;
+}
+body.narrow #editor {
+  height: 7em;
+}
+
+/* ---- スマホ：横に持った時（高さの低い画面）。紙面をいっぱいに、欄は段落を押した時だけ上に重ねる ---- */
+body.low main {
+  position: relative;
+}
+body.low #panel {
+  display: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: min(46%, 360px);
+  z-index: 5;
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.2);
+}
+body.low.panel-open #panel {
+  display: flex;
+}
+/* 押した段落と反対の側に出す（段落が隠れないように） */
+body.low.panel-left #panel {
+  left: 0;
+  border-left: none;
+  border-right: 1px solid #ccc;
+}
+body.low.panel-right #panel {
+  right: 0;
+}
+body.low #panel-close {
+  display: inline-block;
+  flex: none;
+}
+body.low #editor {
+  height: 5em;
+  flex: none;
+}
 
 /* 選んでいる段落（紙面の中の断片すべて） */
 [data-kh-src].kh-sel {

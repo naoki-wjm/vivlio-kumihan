@@ -7,7 +7,7 @@
   const ui = {
     list: $('list'), listBody: $('list-body'), scroll: $('scroll'), sheet: $('sheet'), paper: $('paper'), marks: $('marks'),
     title: $('ep-title'), saveState: $('save-state'), pos: $('pos'), total: $('total'),
-    toList: $('to-list'), rubyBtn: $('ruby-btn'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'),
+    toList: $('to-list'), toSpread: $('to-spread'), rubyBtn: $('ruby-btn'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'),
     rubyBox: $('ruby-box'), rubyBase: $('ruby-base'), rubyText: $('ruby-text'), rubyOk: $('ruby-ok'), rubyRemove: $('ruby-remove'), rubyCancel: $('ruby-cancel'), rubyAdjust: $('ruby-adjust'),
   };
   const SAVE_DELAY = 1200; // 手を止めてから保存までのミリ秒
@@ -31,6 +31,7 @@
     currentP: null,
   };
   window.__maki = state; // 機械で確かめる時の覗き口
+  state.drawMarks = () => drawMarks(); // 試しの折り方（maki-lines.js、?lines=tool の時だけ）が折り直した後に呼ぶ
 
   // ---- 記法 ⇔ 紙面 ----
   const HAN = '\\p{Script=Han}々〆〇ヶヵ';
@@ -172,10 +173,67 @@
   const startLine = () => state.ep?.measured?.line ?? 1;
   const startPage = () => state.ep?.measured?.page ?? null;
 
+  /**
+   * 紙面の実際の行を、右から順に測る。行の太さが揃っている前提には頼らない
+   * （WebKit はルビのある行を太らせるので、「行送り × 行数」で数えると、話の奥へ行くほど線が字の上へずれた）。
+   * 行: { l, r（字とルビの読みの左右の端）, cx（字の真ん中）, text（中身のある段落の行か） }
+   */
+  function measureLines() {
+    const out = [];
+    const range = document.createRange();
+    for (const p of ui.paper.children) {
+      if (p.tagName !== 'P') continue;
+      const cols = [];
+      const rts = [];
+      const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = walker.nextNode())) {
+        if (!n.data.replace(/[​\n]/g, '')) continue;
+        const inRt = !!n.parentElement.closest('rt');
+        range.selectNodeContents(n);
+        for (const r of range.getClientRects()) {
+          if (!r.width || !r.height) continue;
+          if (inRt) { rts.push(r); continue; }
+          const cx = (r.left + r.right) / 2;
+          let c = cols.find((q) => Math.abs(q.cx - cx) < state.pitch * 0.4);
+          if (!c) cols.push((c = { cx, l: r.left, r: r.right }));
+          c.l = Math.min(c.l, r.left);
+          c.r = Math.max(c.r, r.right);
+        }
+      }
+      if (!cols.length) {
+        // 空の段落（字が無い）：段落の箱を一行として数える
+        const r = p.getBoundingClientRect();
+        if (r.width) cols.push({ cx: (r.left + r.right) / 2, l: r.right - state.pitch / 2 - state.fs / 2, r: r.right - state.pitch / 2 + state.fs / 2 });
+      }
+      // ルビの読みは、いちばん近い行に含める（行と行の間の空きを正しく測るため）
+      for (const r of rts) {
+        const cx = (r.left + r.right) / 2;
+        let best = null;
+        for (const c of cols) if (!best || Math.abs(c.cx - cx) < Math.abs(best.cx - cx)) best = c;
+        if (best) { best.l = Math.min(best.l, r.left); best.r = Math.max(best.r, r.right); }
+      }
+      const text = !!lineOf(p).trim();
+      cols.sort((a, b) => b.cx - a.cx);
+      for (const c of cols) out.push({ ...c, text });
+    }
+    return out;
+  }
+  /** 行 i と行 i+1 の境目（画面の x）。紙面の外（最後の行より先）は行送りで延ばす */
+  function boundaryAfter(lines, i) {
+    if (!lines.length) return ui.paper.getBoundingClientRect().right - (i + 1) * state.pitch;
+    if (i < 0) return lines[0].cx + state.pitch / 2;
+    if (i + 1 < lines.length) return (lines[i].l + lines[i + 1].r) / 2;
+    const last = lines.length - 1;
+    return lines[last].cx - state.pitch / 2 - (i - last) * state.pitch;
+  }
+
   /** 画面の座標 x の行が、話の頭から何行目（0 始まり）か */
   function lineIndexAt(x) {
-    const right = ui.paper.getBoundingClientRect().right;
-    return Math.floor((right - x) / state.pitch);
+    const lines = measureLines();
+    for (let i = 0; i < lines.length; i++) if (x >= boundaryAfter(lines, i)) return i;
+    if (!lines.length) return Math.floor((ui.paper.getBoundingClientRect().right - x) / state.pitch);
+    return lines.length - 1 + Math.ceil((boundaryAfter(lines, lines.length - 1) - x) / state.pitch);
   }
 
   /** 行の通し番号（話の頭から 0 始まり）→ 頁と行 */
@@ -189,16 +247,9 @@
     return { text: sp != null ? `p.${sp + pg} の ${line} 行目` : `この話の ${pg + 1} 頁目・${line} 行目` };
   }
 
-  /** 本文の行数：中身のある段落が占める行の合計（空の段落は数えない） */
-  function countLines() {
-    let n = 0;
-    let all = 0;
-    for (const p of ui.paper.children) {
-      const w = Math.round(p.getBoundingClientRect().width / state.pitch);
-      all += w;
-      if (lineOf(p).trim()) n += w;
-    }
-    return { text: n, all };
+  /** 本文の行数：中身のある段落が占める行の合計（空の段落は数えない）。実際の行を数える */
+  function countLines(lines = measureLines()) {
+    return { text: lines.filter((l) => l.text).length, all: lines.length };
   }
 
   function asPages(lines) {
@@ -214,11 +265,15 @@
     clearTimeout(marksTimer);
     marksTimer = setTimeout(drawMarks, 250);
   }
-  /** 頁の境目ごとに頁番号を置く（紙面の外の層。編集の中身には入れない） */
+  /**
+   * 頁の境目ごとに線と頁番号を置く（紙面の外の層。編集の中身には入れない）。
+   * 線は実際の行と行の間に引く。行の無い所（話の終わりより先）は行送りで延ばす
+   */
   function drawMarks() {
     if (!state.ep) return;
     const L = state.book.layout.linesPerPage;
-    const { text, all } = countLines();
+    const lines = measureLines();
+    const { text } = countLines(lines);
     const sheet = ui.sheet.getBoundingClientRect();
     const paper = ui.paper.getBoundingClientRect();
     const frag = document.createDocumentFragment();
@@ -227,7 +282,6 @@
       const sp = startPage();
       return sp != null ? `p.${sp + k}` : `この話の ${k + 1} 頁目`;
     };
-    // 最初の頁の頭（話の頭）
     const put = (x, txt) => {
       const s = document.createElement('span');
       s.textContent = txt;
@@ -235,9 +289,23 @@
       s.style.top = `${paper.bottom - sheet.top - 1.4 * state.fs}px`;
       frag.append(s);
     };
-    put(paper.right - state.pitch / 2, `${label(0)}${startLine() > 1 ? ` の ${startLine()} 行目から` : ''}`);
-    for (let k = 1, x = first; x < all; k++, x += L) put(paper.right - x * state.pitch - state.pitch / 2, label(k));
+    const rule = (x) => {
+      const d = document.createElement('div');
+      d.className = 'kh-pline';
+      d.style.cssText = `position:absolute;width:1px;background:rgba(190,70,50,0.35);left:${x - sheet.left - 0.5}px;top:${paper.top - sheet.top}px;height:${paper.height}px;`;
+      frag.append(d);
+    };
+    const centerOf = (i) => (i < lines.length ? lines[i].cx : boundaryAfter(lines, i - 1) - state.pitch / 2);
+    put(centerOf(0), `${label(0)}${startLine() > 1 ? ` の ${startLine()} 行目から` : ''}`);
+    for (let k = 1, x = first; x < lines.length; k++, x += L) put(centerOf(x), label(k));
+    // 線：紙の左の端まで
+    for (let x = first; ; x += L) {
+      const bx = boundaryAfter(lines, x - 1);
+      if (bx < paper.left) break;
+      rule(bx);
+    }
     ui.marks.replaceChildren(frag);
+    ui.paper.style.backgroundImage = 'none'; // CSS の等間隔の線（maki.css）の代わりに、上の線を使う
     ui.total.textContent = `この話 ${text} 行（${asPages(text)}）`;
   }
 
@@ -316,10 +384,46 @@
   }
 
   // ---- 開く ----
-  async function openEpisode(id) {
+  /** 段落の原稿での行（0 始まり、フロントマター込み。見開きの data-kh-src と同じ数え方）。紙面の今の中身から数える */
+  function sourceLineOf(target) {
+    let n = state.bodyLine ?? 0;
+    for (const p of ui.paper.childNodes) {
+      if (p.nodeType === Node.TEXT_NODE) { if (p.data) n += state.defaultPre.length + 1; continue; }
+      if (p.nodeType !== Node.ELEMENT_NODE || p.tagName === 'BR') continue;
+      let pre = null;
+      try { pre = JSON.parse(p.dataset.pre ?? 'null'); } catch { pre = null; }
+      if (!Array.isArray(pre)) pre = p === ui.paper.firstElementChild ? [] : state.defaultPre;
+      n += pre.length;
+      if (p === target) return n;
+      n += 1 + (lineOf(p).match(/\n/g) ?? []).length;
+    }
+    return null;
+  }
+
+  /** 原稿の行 → その行を含む段落（ちょうど無ければ、その行より前で一番近い段落） */
+  function paragraphAtLine(line) {
+    let hit = null;
+    for (const p of ui.paper.children) {
+      const l = sourceLineOf(p);
+      if (l != null && l <= line) hit = p;
+    }
+    return hit;
+  }
+
+  /** 見開きから来た時：その段落が見える所へ送り、少しの間だけ印を付ける */
+  function revealParagraph(p) {
+    if (!p) return;
+    p.scrollIntoView({ block: 'center', inline: 'nearest' });
+    p.classList.add('here');
+    // Enter で分けた段落にも印が写るので、まとめて外す
+    setTimeout(() => { for (const x of ui.paper.querySelectorAll('p.here')) x.classList.remove('here'); }, 2500);
+  }
+
+  async function openEpisode(id, line = null) {
     if (state.ep) await save();
     const r = await fetch(`/api/episode?ep=${encodeURIComponent(id)}`).then((x) => x.json());
     state.ep = { id: r.ep, title: r.title, measured: r.measured };
+    state.bodyLine = r.bodyLine;
     state.saved = r.body;
     state.readOnly = false;
     const bars = { '|': (r.body.match(/\|/g) ?? []).length, '｜': (r.body.match(/｜/g) ?? []).length };
@@ -358,11 +462,27 @@
     fit();
     ui.scroll.scrollLeft = 0;
     ui.pos.textContent = '－';
+    ui.toSpread.hidden = false;
+    if (line != null) revealParagraph(paragraphAtLine(line));
+  }
+
+  /** 見開きで見る：今カーソルの居る段落（無ければ画面に見えている最初の段落）の、編と頁へ */
+  async function goToSpread() {
+    if (!state.ep) return;
+    await save();
+    let p = state.currentP?.isConnected ? state.currentP : null;
+    if (!p) {
+      const box = ui.scroll.getBoundingClientRect();
+      p = [...ui.paper.children].find((x) => x.getBoundingClientRect().left < box.right) ?? null;
+    }
+    const line = p ? sourceLineOf(p) : null;
+    location.href = `/#ep=${encodeURIComponent(state.ep.id)}${line != null ? `&line=${line}` : ''}`;
   }
 
   async function showList() {
     if (state.ep) await save();
     state.ep = null;
+    ui.toSpread.hidden = true;
     hideRuby();
     ui.scroll.hidden = true;
     ui.list.hidden = false;
@@ -436,8 +556,17 @@
     else CSS.highlights.delete('kh-ruby');
   }
 
+  // ルビの欄を開く・閉じる時に、紙面の位置を保つ（WebKit は焦点が動くたびに contenteditable の紙面を頭の側へ送った）
+  const scrollNow = () => ({ left: ui.scroll.scrollLeft, top: ui.scroll.scrollTop });
+  function focusRubyText({ left, top }) {
+    ui.rubyText.focus({ preventScroll: true });
+    ui.scroll.scrollLeft = left;
+    ui.scroll.scrollTop = top;
+  }
+
   function openRubyForSelection() {
     if (state.readOnly || !state.ep) return;
+    const at = scrollNow(); // 欄へ焦点を移す時に、WebKit が紙面を頭の側へ送るので、元へ戻す
     let range = currentRange();
     if (!range) { flash('ルビを付ける所にカーソルを置いてください'); return; }
     // 隣り合う text ノードを一つにまとめておく（範囲を一字ずつ伸ばすため）。変換中でない時だけ
@@ -462,7 +591,7 @@
     ui.rubyOk.textContent = '付ける';
     ui.rubyBox.hidden = false;
     markRange(range);
-    ui.rubyText.focus();
+    focusRubyText(at);
   }
 
   /** 親字の範囲を一字ずつ動かす。edge: 'start' | 'end'、d: 前(-1)／後ろ(+1) */
@@ -485,6 +614,7 @@
 
   function openRubyForElement(r) {
     if (state.readOnly) return;
+    const at = scrollNow();
     state.rubyTarget = r;
     state.rubyRange = null;
     r.classList.add('sel');
@@ -496,7 +626,7 @@
     ui.rubyAdjust.hidden = true;
     ui.rubyOk.textContent = '直す';
     ui.rubyBox.hidden = false;
-    ui.rubyText.focus();
+    focusRubyText(at);
   }
 
   function hideRuby() {
@@ -516,7 +646,32 @@
     sel.addRange(r);
   }
 
+  /**
+   * ルビの欄から紙面へ焦点を戻す。紙面の位置は動かさない。
+   * WebKit（iPhone）は contenteditable に focus() すると、カーソルを紙面の頭へ置いてそこまで送るので、
+   * ルビを付けた後に話の頭の側へ飛んでいた（欄を隠す・紙面の中身を差し替える時にも送られる）。
+   * 紙面の位置は、付ける・直す・外すを始める前に取った値（at）へ戻す。カーソルは node の直後（node が無ければ、欄を開く前の位置）へ
+   */
+
+  function returnToPaper(node, { left, top } = scrollNow()) {
+    const put = () => {
+      if (node) placeCaretAfter(node);
+      else if (state.lastRange && ui.paper.contains(state.lastRange.startContainer)) {
+        const sel = getSelection();
+        sel.removeAllRanges();
+        sel.addRange(state.lastRange);
+      }
+    };
+    put();
+    ui.paper.focus({ preventScroll: true });
+    put(); // focus で動いた時のため、もう一度
+    ui.scroll.scrollLeft = left;
+    ui.scroll.scrollTop = top;
+    requestAnimationFrame(keepCaretInView); // 付けた所が見えていなければ、そこへだけ寄せる
+  }
+
   function applyRuby() {
+    const at = scrollNow();
     const base = ui.rubyBase.value;
     const rt = ui.rubyText.value.trim();
     if (!rt || /[《》\n]/.test(rt)) { flash('読みを入れてください（《》は使えません）'); return; }
@@ -542,7 +697,7 @@
       for (const n of [node.previousSibling, node.nextSibling]) if (n?.nodeType === Node.TEXT_NODE && !n.data) n.remove();
     }
     hideRuby();
-    if (node) { ui.paper.focus(); placeCaretAfter(node); }
+    if (node) returnToPaper(node, at);
     dirty();
     drawMarksSoon();
   }
@@ -550,12 +705,12 @@
   function removeRuby() {
     const r = state.rubyTarget;
     if (!r) return;
+    const at = scrollNow();
     const base = ui.rubyBase.value;
     const t = document.createTextNode(base);
     r.replaceWith(t);
     hideRuby();
-    ui.paper.focus();
-    placeCaretAfter(t);
+    returnToPaper(t, at);
     dirty();
     drawMarksSoon();
   }
@@ -619,7 +774,7 @@
   ui.rubyBtn.addEventListener('click', openRubyForSelection);
   ui.rubyOk.addEventListener('click', applyRuby);
   ui.rubyRemove.addEventListener('click', removeRuby);
-  ui.rubyCancel.addEventListener('click', () => { hideRuby(); ui.paper.focus(); });
+  ui.rubyCancel.addEventListener('click', () => { const at = scrollNow(); hideRuby(); returnToPaper(null, at); });
   // 読みの欄の Enter で「付ける」。変換を確定する Enter では付けない。
   // Safari は確定の Enter の前に compositionend を出すので、isComposing だけでなく keyCode 229 と直後の時刻でも見分ける
   let inputComposing = false;
@@ -648,6 +803,7 @@
     }
   });
   ui.toList.addEventListener('click', showList);
+  ui.toSpread.addEventListener('click', goToSpread);
   const setZoom = (z) => {
     state.zoom = Math.round(Math.max(0.5, Math.min(2, z)) * 10) / 10;
     localStorage.setItem('kumihan.maki.zoom', String(state.zoom));
@@ -725,8 +881,10 @@
   async function boot() {
     try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch { /* 無い時はそのまま */ }
     state.book = await fetch('/api/book').then((r) => r.json());
-    const m = location.hash.match(/^#ep=([\w-]+)/);
-    if (m) await openEpisode(m[1]);
+    // 住所 #ep=<話id>&line=<原稿の行>（見開きの「巻物で開く」から）
+    const q = new URLSearchParams(location.hash.slice(1));
+    const line = q.has('line') ? Number(q.get('line')) : null;
+    if (q.get('ep')) await openEpisode(q.get('ep'), Number.isFinite(line) ? line : null);
     else await showList();
     state.ready = true;
   }

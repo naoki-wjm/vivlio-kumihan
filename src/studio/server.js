@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { ROOT, now, sec, generate, hrefFor } from '../build.js';
 import { loadManuscripts } from '../manuscript.js';
 import { copyDirOf, ensureCopy, replaceLines, readLines, readBody as readEpisodeBody, replaceBody } from '../source.js';
+import { rubyPadClass } from '../layout.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, 'public');
@@ -40,6 +41,20 @@ function sendFile(res, file) {
   fs.createReadStream(file).pipe(res);
 }
 
+/**
+ * 組んだ HTML を画面へ渡す時、ルビに読みの写し（data-kh-rt）と、読みが長い時の余白の印（kh-rp-…）を付ける。
+ * どちらも WebKit 用の CSS（studio-webkit.css）だけが読む。ファイル（紙・電子の元）は書き換えない
+ */
+function sendBookHtml(res, file) {
+  if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) return sendFile(res, file);
+  const html = fs.readFileSync(file, 'utf8').replace(/<ruby>([^<]*)<rt>([^<]*)<\/rt><\/ruby>/g, (m, base, rt) => {
+    const cls = rubyPadClass(base.replace(/&[a-z]+;|&#\d+;/g, '_'), rt.replace(/&[a-z]+;|&#\d+;/g, '_'));
+    return `<ruby${cls ? ` class="${cls}"` : ''} data-kh-rt="${rt}">${base}<rt>${rt}</rt></ruby>`;
+  });
+  res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-store' });
+  res.end(html);
+}
+
 function sendJson(res, code, obj) {
   res.writeHead(code, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(obj));
@@ -61,7 +76,7 @@ function coreBundle() {
   return `(function(){var module={exports:{}};var exports=module.exports;\n${code}\n;window.Vivliostyle=module.exports;})();\n`;
 }
 
-export async function startStudio(book, { port = 13300, host = '127.0.0.1' } = {}) {
+export async function startStudio(book, { port = 13300, host = '127.0.0.1', trialLines = false } = {}) {
   // 1. 写しを用意する（元の原稿フォルダは読むだけ）
   const original = loadManuscripts(book, () => {}, book.source.dir);
   const files = original.parts.flatMap((p) => p.episodes);
@@ -73,7 +88,7 @@ export async function startStudio(book, { port = 13300, host = '127.0.0.1' } = {
   for (const r of report.filter((x) => x.status === 'original-changed')) console.log(`  注意: 元の原稿が写した後に変わっています（写しはそのまま）: ${r.name}`);
 
   // 2. 写しから HTML を作る
-  let g = generate(book, { source: 'copy' });
+  let g = generate(book, { source: 'copy', trialLines });
   console.log(`HTML 生成: ${sec(g.genMs)}s`);
 
   const epById = () => new Map(g.parts.flatMap((p) => p.episodes).map((ep) => [ep.id, ep]));
@@ -104,13 +119,14 @@ export async function startStudio(book, { port = 13300, host = '127.0.0.1' } = {
       // 話の区切り方（"run-in" 追い込み / "page" 話ごとに改頁）と、一話あたりの目安（{ pages } か { lines }。無ければ出さない）
       episodeBreak: book.episodeBreak ?? 'page',
       episodeTarget: book.episodeTarget ?? null,
-      styles: ['/themes/common.css', '/themes/print.css', '/gen/studio-layout.css'],
+      // 試しの組み方（--trial-lines）は、行と頁を道具が決めた本文と、並べるだけの CSS
+      styles: ['/themes/common.css', '/themes/print.css', '/gen/studio-layout.css', ...(trialLines ? ['/themes/fixed-lines.css'] : [])],
       front: ['/book/front-title.html', '/book/front-toc.html'],
       parts: g.parts.map((p) => ({
         id: p.id,
         title: p.title,
         cover: `/book/${h.part(p)}`,
-        body: `/book/${h.body(p)}`,
+        body: `/book/${trialLines ? h.fixed(p) : h.body(p)}`,
         episodes: p.episodes.map((ep) => ({ id: ep.id, title: ep.title })),
       })),
       source: { kind: g.source.kind, changedOriginals: report.filter((r) => r.status === 'original-changed').map((r) => r.name) },
@@ -125,11 +141,17 @@ export async function startStudio(book, { port = 13300, host = '127.0.0.1' } = {
       if (req.method === 'GET' && (p === '/maki' || p === '/maki/')) return sendFile(res, path.join(PUBLIC, 'maki.html'));
       if (req.method === 'GET' && p === '/favicon.ico') return res.writeHead(204).end();
       if (req.method === 'GET' && p.startsWith('/static/')) return sendFile(res, safeJoin(PUBLIC, p.slice('/static/'.length)));
+      // 折り返しの計算（巻物の試し ?lines=tool がブラウザで読む。純粋な計算だけのファイル）
+      if (req.method === 'GET' && p === '/lib/linebreak.js') return sendFile(res, path.join(ROOT, 'src', 'linebreak.js'));
       if (req.method === 'GET' && p === '/vivliostyle.js') {
         res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'max-age=3600' });
         return res.end(bundle);
       }
-      if (req.method === 'GET' && p.startsWith('/book/')) return sendFile(res, safeJoin(g.htmlDir, p.slice('/book/'.length)));
+      if (req.method === 'GET' && p.startsWith('/book/')) {
+        const file = safeJoin(g.htmlDir, p.slice('/book/'.length));
+        return /\.x?html$/i.test(p) ? sendBookHtml(res, file) : sendFile(res, file);
+      }
+      if (req.method === 'GET' && p === '/gen/studio-webkit.css') return sendFile(res, path.join(g.outDir, 'studio-webkit.css'));
       if (req.method === 'GET' && p.startsWith('/themes/')) return sendFile(res, safeJoin(path.join(ROOT, 'themes'), p.slice('/themes/'.length)));
       if (req.method === 'GET' && p === '/gen/studio-layout.css') return sendFile(res, path.join(g.outDir, 'studio-layout.css'));
       if (req.method === 'GET' && p === '/api/book') return sendJson(res, 200, bookInfo());
@@ -164,7 +186,7 @@ export async function startStudio(book, { port = 13300, host = '127.0.0.1' } = {
           if (e.code === 'CONFLICT') return sendJson(res, 409, { error: e.message });
           throw e;
         }
-        g = generate(book, { source: 'copy' });
+        g = generate(book, { source: 'copy', trialLines });
         console.log(`保存 ${ep.id} 本文まるごと（${sec(now() - t0)}s）`);
         return sendJson(res, 200, { ok: true, body: r.body });
       }
@@ -189,7 +211,7 @@ export async function startStudio(book, { port = 13300, host = '127.0.0.1' } = {
           throw e;
         }
         const t1 = now();
-        g = generate(book, { source: 'copy' });
+        g = generate(book, { source: 'copy', trialLines });
         const t2 = now();
         console.log(`保存 ${ep.id} 行 ${range.start}-${range.end}（書き込み ${sec(t1 - t0)}s / HTML ${sec(t2 - t1)}s）`);
         return sendJson(res, 200, { ok: true, ...range, writeMs: t1 - t0, genMs: t2 - t1 });

@@ -4,9 +4,10 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadManuscripts, bodyToHtml } from './manuscript.js';
-import { computeLayout, printCss, epubCss } from './layout.js';
+import { computeLayout, printCss, epubCss, screenWebkitCss } from './layout.js';
 import { titlePageHtml, tocHtml, partCoverHtml, partBodyHtml } from './render.js';
 import { resolveSourceDir } from './source.js';
+import { planPart, fixedPartBodyHtml, planSummary, fitProblems } from './fixed.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const now = () => performance.now();
@@ -57,6 +58,7 @@ export const hrefFor = (parts) => {
     body: (p) => `part-${p.id}-body.html`,
     episode: (ep) => `${h.body(parts[ep.partIndex - 1])}#ep-${ep.id}`,
     single: (ep) => `ep-${ep.id}.html`,
+    fixed: (p) => `part-${p.id}-fixed.html`,
   };
   return h;
 };
@@ -76,6 +78,11 @@ export function generate(book, opts = {}) {
   const layout = computeLayout(book.layout);
   const hrefOf = hrefFor(parts);
 
+  if (opts.trialLines && (book.showEpisodeTitles ?? true)) throw new Error('試しの組み方（--trial-lines）は、話の題を出す本をまだ扱いません');
+  // 歯止め：一頁の行数ぶんの行・一行の字数が判型に入らない時は、崩れた頁を組まずに止まる
+  const fit = opts.trialLines ? fitProblems(layout) : [];
+  if (fit.length) throw new Error(`試しの組み方（--trial-lines）で組めません。本の設定の数字を直してください：\n  ${fit.join('\n  ')}`);
+  let trialPlans = null;
   let written = 0;
   const produced = new Set();
   const w = (name, content) => {
@@ -111,11 +118,19 @@ export function generate(book, opts = {}) {
     w(hrefOf.body(p), partBodyHtml(book, p, eps));
     // 一話だけを組む試し用（--only 話id）。頁の位置は本番と違う
     for (const e of eps) w(hrefOf.single(e.ep), partBodyHtml(book, p, [e]));
+    // 試しの組み方（--trial-lines）：行と頁を道具が決めた本文。紙と見開きの画面だけが使う
+    if (opts.trialLines) {
+      const plan = planPart(book, layout, p);
+      w(hrefOf.fixed(p), fixedPartBodyHtml(book, p, plan));
+      (trialPlans ??= {})[p.id] = planSummary(plan);
+    }
   }
+  if (trialPlans) writeIfChanged(path.join(outDir, 'trial-lines-plan.json'), JSON.stringify(trialPlans));
   w('../print-layout.css', printCss(layout, parts, book));
   w('../epub-layout.css', epubCss(layout, book));
   // 画面（studio）用: 絵の場所をサーバーの道筋で書いた版
   w('../studio-layout.css', printCss(layout, parts.map((p) => ({ ...p, coverHref: p.coverSrc ? `/book/${p.coverSrc}` : null })), book));
+  w('../studio-webkit.css', screenWebkitCss());
   // 今回作らなかった HTML（話の削除・改名の名残）を html/ から消す
   for (const f of fs.readdirSync(htmlDir)) {
     if (f.endsWith('.html') && !produced.has(f)) fs.unlinkSync(path.join(htmlDir, f));
@@ -142,14 +157,19 @@ export function generate(book, opts = {}) {
     for (const p of parts) entries.push(...partEntries(p));
   }
 
-  return { parts, orderSource, warnings, outDir, htmlDir, layout, entries, scope, genMs, written, source: src, hrefOf };
+  return { parts, orderSource, warnings, outDir, htmlDir, layout, entries, scope, genMs, written, source: src, hrefOf, trialLines: !!trialPlans };
 }
 
 export function writeConfig(book, g, format) {
   const themes = format === 'pdf'
     ? [path.join(ROOT, 'themes', 'common.css'), path.join(ROOT, 'themes', 'print.css'), path.join(g.outDir, 'print-layout.css')]
     : [path.join(ROOT, 'themes', 'common.css'), path.join(ROOT, 'themes', 'epub.css'), path.join(g.outDir, 'epub-layout.css')];
-  const suffix = g.scope === 'all' ? '' : `.${g.scope}`;
+  // 試しの組み方は紙だけ。本文を道具が割った版に差し替え、並べるだけの CSS を足す
+  const trial = g.trialLines && format === 'pdf';
+  if (trial) themes.push(path.join(ROOT, 'themes', 'fixed-lines.css'));
+  const bodyToFixed = new Map(g.parts.map((p) => [g.hrefOf.body(p), g.hrefOf.fixed(p)]));
+  const entries = trial ? g.entries.map((e) => (bodyToFixed.has(e.path) ? { ...e, path: bodyToFixed.get(e.path) } : e)) : g.entries;
+  const suffix = `${g.scope === 'all' ? '' : `.${g.scope}`}${trial ? '.trial-lines' : ''}`;
   const outFile = path.join(g.outDir, `${book.slug}${suffix}.${format}`);
   const config = {
     title: book.title,
@@ -157,7 +177,7 @@ export function writeConfig(book, g, format) {
     language: book.language,
     readingProgression: 'rtl',
     entryContext: g.htmlDir,
-    entry: g.entries,
+    entry: entries,
     theme: themes.map((t) => t.replace(/\\/g, '/')),
     output: [{ path: outFile.replace(/\\/g, '/'), format }],
     // CLI は作業フォルダの「親」に一時フォルダ（.vs-<時刻>）を作るので、PDF と EPUB を同時に組んでも

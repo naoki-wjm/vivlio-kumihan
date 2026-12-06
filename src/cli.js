@@ -2,13 +2,14 @@
 // vivlio-kumihan の入口。
 //   node src/cli.js <本の設定フォルダ or book.json> [--format pdf,epub] [--only <編id|話id>] [--parallel]
 //                   [--source auto|copy|original] [--html-only] [--inspect] [--studio [--port 13300]]
+//                   [--trial-lines]（試し：行と頁を道具が決めた紙面。紙と見開きの画面だけ）
 // 例: node src/cli.js books-local/mybook --only 01-03
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, now, sec, loadBook, findBrowser, generate, writeConfig, runVivliostyle } from './build.js';
 import { inspectLayout } from './inspect.js';
 
-const USAGE = '使い方: node src/cli.js <本の設定フォルダ> [--format pdf,epub] [--only <編id|話id>] [--parallel] [--source auto|copy|original] [--html-only] [--inspect] [--studio [--port N]]';
+const USAGE = '使い方: node src/cli.js <本の設定フォルダ> [--format pdf,epub] [--only <編id|話id>] [--parallel] [--source auto|copy|original] [--html-only] [--inspect] [--studio [--port N]] [--trial-lines]';
 
 function parseArgs(argv) {
   const opts = { formats: ['pdf', 'epub'], only: null, htmlOnly: false, book: null, parallel: false, source: 'auto', port: 13300 };
@@ -20,6 +21,7 @@ function parseArgs(argv) {
     else if (a === '--parallel') opts.parallel = true;
     else if (a === '--inspect') opts.inspect = true;
     else if (a === '--studio') opts.studio = true;
+    else if (a === '--trial-lines') opts.trialLines = true;
     else if (a === '--port') opts.port = Number(argv[++i]);
     else if (a === '--source') opts.source = argv[++i];
     else if (a === '--help' || a === '-h') opts.help = true;
@@ -58,7 +60,7 @@ async function main() {
 
   if (opts.studio) {
     const { startStudio } = await import('./studio/server.js');
-    await startStudio(book, { port: opts.port });
+    await startStudio(book, { port: opts.port, trialLines: !!opts.trialLines });
     return;
   }
 

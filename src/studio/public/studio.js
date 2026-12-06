@@ -6,7 +6,7 @@
   const $ = (id) => document.getElementById(id);
   const ui = {
     part: $('part'), prev: $('prev'), next: $('next'), pageinfo: $('pageinfo'), status: $('status'), delay: $('delay'),
-    head: $('para-head'), editor: $('editor'), revert: $('revert'), saveState: $('save-state'),
+    head: $('para-head'), editor: $('editor'), revert: $('revert'), saveState: $('save-state'), toMaki: $('to-maki'), panelClose: $('panel-close'), warn: $('warn'),
     nLines: $('n-lines'), nLast: $('n-last'), nRoom: $('n-room'), nEp: $('n-ep'), nPages: $('n-pages'), nEnd: $('n-end'), nDelta: $('n-delta'), nTime: $('n-time'),
   };
 
@@ -22,6 +22,8 @@
     counts: [], // 編ごとの頁数（章扉を含む）
     frontCount: 0,
     epage: 0, // 今見ている頁（編の中の 0 始まり）
+    showSeq: 0, // 編を組む頼みの通し番号（古い頼みの結果を捨てるため）
+    bootPick: null, // 起動の途中で選ばれた編（起動が済んでから開く）
     sel: null, // { ep, start, end, opened, saved, title }
     baseline: null, // 段落を開いた時の数字
     busy: false,
@@ -32,6 +34,12 @@
     lastTiming: null,
   };
   window.__studio = state; // 機械で確かめる時の覗き口
+
+  // WebKit（iPhone・iPad の全ブラウザと Mac の Safari）はルビの組み方が Chrome（紙の組み）と違うので、合わせる CSS を足す
+  // （中身と理由は src/layout.js の screenWebkitCss）。
+  // iOS では Chrome も中身は WebKit で、navigator.vendor は Apple になる
+  const IS_WEBKIT = navigator.vendor === 'Apple Computer, Inc.' || /iP(hone|ad|od)/.test(navigator.userAgent);
+  state.isWebkit = IS_WEBKIT;
 
   ui.delay.value = localStorage.getItem('kumihan.delay') ?? ui.delay.value;
   ui.delay.addEventListener('change', () => localStorage.setItem('kumihan.delay', ui.delay.value));
@@ -47,10 +55,52 @@
     const box = $('viewer').getBoundingClientRect();
     return Math.max(0.2, Math.min((box.width - 24) / (pw * 2), (box.height - 16) / ph));
   }
+  // ---- 画面の形：wide（PC。今まで通り左右割り）／narrow（縦に持ったスマホ。上下割り）／low（横に持ったスマホ。欄は押した時だけ） ----
+  // 端末の名前では決めず、画面の寸法と向きで決める。高さはキーボードで縮むので、向きごとに一番大きく見えた値を使う
+  const orient = () => {
+    const t = screen.orientation?.type;
+    if (t) return t.startsWith('landscape') ? 'land' : 'port';
+    return Math.abs(window.orientation ?? 0) === 90 ? 'land' : 'port';
+  };
+  const tallest = {};
+  function layoutMode() {
+    const o = orient();
+    tallest[o] = Math.max(tallest[o] ?? 0, innerHeight);
+    const h = tallest[o];
+    if (innerWidth <= 700 && h > innerWidth) return 'narrow';
+    if (h <= 500 && innerWidth > h) return 'low';
+    return 'wide';
+  }
+  state.mode = null;
+  function applyLayout() {
+    const mode = layoutMode();
+    if (mode !== state.mode) {
+      document.body.classList.remove('wide', 'narrow', 'low', 'panel-open', 'panel-left', 'panel-right');
+      document.body.classList.add(mode);
+      state.mode = mode;
+    }
+    if (mode === 'narrow' && state.book) {
+      // 見開き二頁が画面の幅いっぱいに入る高さ
+      const pw = state.book.layout.pageWidthMm;
+      const ph = state.book.layout.pageHeightMm;
+      const w = document.documentElement.clientWidth;
+      document.documentElement.style.setProperty('--spread-h', `${Math.round(((w - 24) / (pw * 2)) * ph + 16)}px`);
+    }
+  }
+  const editing = () => document.activeElement === ui.editor;
   let resizeTimer = null;
+  let lastSize = { w: innerWidth, h: innerHeight };
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { VIEW_OPTS.zoom = fitZoom(); viewer.setOptions({ zoom: VIEW_OPTS.zoom }); }, 200);
+    resizeTimer = setTimeout(() => {
+      // 幅が変わらず高さだけが変わった、しかも欄で打っている時は、キーボードの出入りとみなして倍率を決め直さない
+      const widthSame = innerWidth === lastSize.w;
+      lastSize = { w: innerWidth, h: innerHeight };
+      if (widthSame && (editing() || state.mode !== 'wide')) return;
+      applyLayout();
+      VIEW_OPTS.zoom = fitZoom();
+      viewer.setOptions({ zoom: VIEW_OPTS.zoom });
+    }, 200);
   });
   const viewer = new V.CoreViewer(
     { viewportElement: $('viewer'), userAgentRootURL: `${location.origin}/` },
@@ -77,7 +127,8 @@
         }
       };
       viewer.addListener('readystatechange', onState);
-      viewer.loadDocument(docs, { authorStyleSheet: state.book.styles.map((url) => ({ url: location.origin + url })) }, VIEW_OPTS);
+      const styles = IS_WEBKIT ? [...state.book.styles, '/gen/studio-webkit.css'] : state.book.styles;
+      viewer.loadDocument(docs, { authorStyleSheet: styles.map((url) => ({ url: location.origin + url })) }, VIEW_OPTS);
     });
   }
 
@@ -100,14 +151,14 @@
       const area = pc.querySelector('[data-vivliostyle-page-area-container]');
       if (!area) return null;
       const ar = area.getBoundingClientRect();
-      const pitch = ar.width / state.book.layout.linesPerPage;
+      const pitch = pitchOf(pc, ar);
       const lines = new Map(); // 行番号 → 字数
       const walker = document.createTreeWalker(area, NodeFilter.SHOW_TEXT);
       const range = document.createRange();
       let n;
       while ((n = walker.nextNode())) {
         const parent = n.parentElement;
-        if (!parent || parent.closest('rt, rp')) continue;
+        if (!parent || parent.closest('rt, rp, .kh-rt, [data-adapt-pseudo]')) continue;
         if (filter && !filter(parent)) continue;
         if (!parent.closest('p')) continue; // 本文の段落だけ（柱・見出しは数えない）
         const tcy = parent.closest('.tcy');
@@ -127,6 +178,15 @@
       }
       return lines;
     });
+  }
+  /**
+   * 行送り（画面の px）。ふだんは「版面の幅 ÷ 一頁の行数」。試しの組み方（--trial-lines）は一行が一つの箱（p.kh-ln）で、
+   * 太さが行送りそのものなので、それを使う（余白を変えて版面の幅が行数ぶんと違っても、行を正しく数える）
+   */
+  function pitchOf(pc, ar) {
+    const ln = pc.querySelector('p.kh-ln');
+    const w = ln ? ln.getBoundingClientRect().width : 0;
+    return w > 0 ? w : ar.width / state.book.layout.linesPerPage;
   }
   function firstText(el) {
     return document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
@@ -328,13 +388,40 @@
     showPageInfo();
   }
 
-  /** 編を組む。keep: 組み直しの時は、選んでいる段落の頁（無ければ見ていた頁）へ戻る */
-  async function showPart(index, { keep = false } = {}) {
+  // 組版の読み込みは一度に一つだけ。重なると、ある編の中身に別の編の頁番号が付いた（読み込みの途中で編を切り替えた時）
+  let queue = Promise.resolve();
+  function exclusive(fn) {
+    const run = queue.then(fn);
+    queue = run.catch(() => {});
+    return run;
+  }
+
+  /**
+   * 編を組む。keep: 組み直しの時は、選んでいる段落の頁（無ければ見ていた頁）へ戻る。
+   * 続けて呼ばれたら最後の一つだけを組み、古い方は捨てる（false を返す）
+   */
+  function showPart(index, opts = {}) {
+    const my = ++state.showSeq;
+    return exclusive(async () => {
+      if (my !== state.showSeq) return false;
+      if (!(await showPartNow(index, opts, my))) return false;
+      // 話の始まりの数えは、次の読み込みが始まる前に（同じ順番待ちの列で）行う。古くなっていたら数えない
+      exclusive(async () => {
+        if (my !== state.showSeq) return;
+        await new Promise((r) => setTimeout(r, 0));
+        await reportEpisodes(index).catch((e) => console.warn('reportEpisodes', e));
+      });
+      return true;
+    });
+  }
+
+  async function showPartNow(index, { keep = false } = {}, my) {
     const part = state.book.parts[index];
     const prevEpage = state.epage;
     state.partIndex = index;
     ui.part.value = String(index);
     await load([part.cover, part.body], state.starts[index]);
+    if (my !== state.showSeq) return false; // 組んでいる間に別の編が選ばれた。数えずに次へ譲る
     const n = containers().length;
     // 頁数が変わったら、後ろの編の開始頁を付け直す（右綴じで章扉は奇数頁）
     if (state.counts[index] !== n) {
@@ -346,7 +433,7 @@
     if (keep && state.sel && state.stats.para) goToIndex(state.stats.para.firstIdx);
     else goToIndex(keep ? prevEpage : 0);
     showNumbers();
-    setTimeout(() => reportEpisodes(index).catch((e) => console.warn('reportEpisodes', e)), 0);
+    return true;
   }
 
   /**
@@ -357,20 +444,29 @@
     if (index !== state.partIndex) return;
     const pcs = containers();
     const eps = new Map(); // 話 id → { first:{page,line}, lines:Set }
+    let irregular = 0;
+    let example = '';
     pcs.forEach((pc, i) => {
       if (!pc.querySelector('[data-kh-src]')) return;
       withVisible(pc, () => {
         const area = pc.querySelector('[data-vivliostyle-page-area-container]');
         if (!area) return;
         const ar = area.getBoundingClientRect();
-        const pitch = ar.width / state.book.layout.linesPerPage;
+        const pitch = pitchOf(pc, ar);
         const range = document.createRange();
         for (const p of pc.querySelectorAll('p[data-kh-src]')) {
+          // 段落の幅が行送りの整数倍でない＝行送りが崩れている（ルビで行が広がる等）
+          const cols = p.getBoundingClientRect().width / pitch;
+          if (cols > 0.5 && Math.abs(cols - Math.round(cols)) > 0.05) {
+            irregular++;
+            // 一例を残す（実機の写真から、行がどれだけ広がったかを読めるように）
+            if (!example) example = `${Math.round(cols)} 行の段落が ${cols.toFixed(2)} 行ぶん`;
+          }
           const id = p.getAttribute('data-kh-src').split(':')[0];
           const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
           let n;
           while ((n = walker.nextNode())) {
-            if (n.parentElement.closest('rt, rp')) continue;
+            if (n.parentElement.closest('rt, rp, .kh-rt, [data-adapt-pseudo]')) continue;
             for (let k = 0; k < n.data.length; k++) {
               range.setStart(n, k);
               range.setEnd(n, k + 1);
@@ -385,6 +481,31 @@
         }
       });
     });
+    // 歯止め：どの頁も本の設定の行数まで埋まっていない組み方（画面の都合で一頁の行数が減った等）なら、数字を残さない
+    let maxLine = 0;
+    for (const e of eps.values()) for (const k of e.lines) maxLine = Math.max(maxLine, Number(k.split(':')[1]));
+    const L = state.book.layout.linesPerPage;
+    if (eps.size && (maxLine !== L || irregular)) {
+      const msg = irregular
+        ? `この画面では行送りが ${irregular} か所崩れています（頁割りが紙と違う見込み。例：${example}・${IS_WEBKIT ? 'WebKit 用の手当てあり' : '手当てなし'}）`
+        : `この画面では一頁 ${maxLine} 行で組まれています（設定は ${L} 行。頁割りが紙と違います）`;
+      console.warn(`${msg}。話の始まりの数字は残しません`);
+      // 帯の状態の欄（組み直しのたびに書き換わる）とは別の欄に出し、正しく組めるまで残す
+      ui.warn.textContent = msg;
+      ui.warn.hidden = false;
+      return;
+    }
+    ui.warn.hidden = true;
+    // 歯止め：紙面にあるのがこの編の話だけで、どの話の始まりもこの編の頁の範囲（章扉〜最後の頁）に入っている時だけ書く
+    const part = state.book.parts[index];
+    const own = new Set(part.episodes.map((e) => e.id));
+    const first = state.starts[index];
+    const last = first + state.counts[index] - 1;
+    const stray = [...eps].filter(([id, e]) => !own.has(id) || e.first.page <= first || e.first.page > last);
+    if (index !== state.partIndex || containers().length !== state.counts[index] || stray.length) {
+      console.warn(`編「${part.title}」の数え：紙面と編が食い違うので、話の始まりの数字は残しません`, stray.map(([id]) => id));
+      return;
+    }
     const episodes = Object.fromEntries([...eps].map(([id, e]) => [id, { page: e.first.page, line: e.first.line, textLines: e.lines.size }]));
     await fetch('/api/starts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ episodes }) });
   }
@@ -408,11 +529,23 @@
     ui.editor.value = r.text;
     ui.revert.disabled = false;
     ui.saveState.textContent = '';
+    ui.toMaki.hidden = false;
+    ui.toMaki.href = `/maki#ep=${encodeURIComponent(ep)}&line=${line}`;
     highlight();
     state.stats = measure();
     state.baseline = structuredClone(state.stats);
     showNumbers();
-    ui.editor.focus();
+    if (state.mode === 'low') {
+      // 押した段落と反対の側に欄を出す
+      // 段落の載った頁が見開きの左か右か（頁がまだ隠れている時もこちらは分かる）
+      const side = el.closest('[data-vivliostyle-page-container]')?.getAttribute('data-vivliostyle-page-side');
+      const rect = el.getBoundingClientRect();
+      const left = side ? side === 'left' : (rect.left + rect.right) / 2 < innerWidth / 2;
+      document.body.classList.remove('panel-left', 'panel-right');
+      document.body.classList.add('panel-open', left ? 'panel-right' : 'panel-left');
+    }
+    // スマホではキーボードを勝手に出さない（打つ時は欄を押す）
+    if (state.mode === 'wide') ui.editor.focus();
   }
 
   function schedule() {
@@ -468,6 +601,18 @@
     const el = e.target.closest?.('[data-kh-src]');
     if (el && !state.busy) openPara(el);
   });
+  ui.panelClose.addEventListener('click', () => {
+    ui.editor.blur();
+    document.body.classList.remove('panel-open'); // 選んだ段落の黄色の印は残す
+  });
+  // 巻物へ行く前に、打ちかけの段落を保存しておく
+  ui.toMaki.addEventListener('click', async (e) => {
+    if (!state.sel || ui.editor.value === state.sel.saved) return;
+    e.preventDefault();
+    clearTimeout(state.timer);
+    await save();
+    location.href = ui.toMaki.href;
+  });
   ui.prev.addEventListener('click', () => viewer.navigateToPage('previous'));
   ui.next.addEventListener('click', () => viewer.navigateToPage('next'));
   document.addEventListener('keydown', (e) => {
@@ -477,34 +622,75 @@
     if (e.key === 'ArrowRight') viewer.navigateToPage('right');
   });
   ui.part.addEventListener('change', async () => {
+    // 起動の途中（各編の頁数を数えている間）は開始頁が決まっていないので、選んだ編を覚えておき、起動の最後に開く
+    if (!state.counted) { state.bootPick = Number(ui.part.value); return; }
     state.sel = null; state.baseline = null;
-    ui.editor.value = ''; ui.editor.disabled = true; ui.revert.disabled = true;
+    ui.editor.value = ''; ui.editor.disabled = true; ui.revert.disabled = true; ui.toMaki.hidden = true;
+    document.body.classList.remove('panel-open');
     ui.head.textContent = '段落をクリックすると、ここで原稿が開きます';
     ui.status.textContent = '組んでいます…';
     const t0 = performance.now();
-    await showPart(Number(ui.part.value));
+    // 組んでいる間にまた選び直されたら、この組版は捨てられる（帯の秒は最後の一つだけが出す）
+    if (!(await showPart(Number(ui.part.value)))) return;
     ui.status.textContent = `組版 ${((performance.now() - t0) / 1000).toFixed(2)} 秒`;
   });
+
+  function parseHash() {
+    const q = new URLSearchParams(location.hash.slice(1));
+    const ep = q.get('ep');
+    if (!ep) return null;
+    const line = q.has('line') ? Number(q.get('line')) : null;
+    return { ep, line: Number.isFinite(line) ? line : null };
+  }
+
+  /** 話（と原稿の行）の段落へ送って選ぶ。行がちょうど無ければ、その行より前で一番近い段落。行が無ければ話の頭 */
+  async function goToAddress({ ep, line }) {
+    const els = [...$('viewer').querySelectorAll(`p[data-kh-src^="${CSS.escape(ep)}:"]`)];
+    if (!els.length) return;
+    let target = els[0];
+    if (line != null) {
+      for (const el of els) if (srcKey(el).line <= line) target = el;
+    }
+    const pc = target.closest('[data-vivliostyle-page-container]');
+    const idx = containers().indexOf(pc);
+    // 組み終わった直後の頁送りは無視される事があるので、その頁が見えるまで送り直す
+    for (let i = 0; i < 20; i++) {
+      goToIndex(idx);
+      await new Promise((r) => setTimeout(r, 150));
+      if (getComputedStyle(pc).display !== 'none') break;
+    }
+    await openPara(target);
+  }
 
   // ---- 起動：前付けと各編を一度ずつ組んで頁数を知り、開始頁を決める ----
   async function boot() {
     const t0 = performance.now();
     state.book = await fetch('/api/book').then((r) => r.json());
+    applyLayout();
     VIEW_OPTS.zoom = fitZoom();
-    document.title = `組版工房 ― ${state.book.title}`;
+    document.title = `ビブリオ組版 ― ${state.book.title}`;
     state.book.parts.forEach((p, i) => ui.part.append(new Option(p.title, String(i))));
     ui.status.textContent = '頁数を数えています…';
-    await load(state.book.front, 1);
-    state.frontCount = containers().length;
     const firstShown = { at: null };
-    recomputeStarts();
-    for (let i = 0; i < state.book.parts.length; i++) {
-      const p = state.book.parts[i];
-      await load([p.cover, p.body], state.starts[i]);
-      state.counts[i] = containers().length;
+    await exclusive(async () => {
+      await load(state.book.front, 1);
+      state.frontCount = containers().length;
       recomputeStarts();
-    }
-    await showPart(0);
+      for (let i = 0; i < state.book.parts.length; i++) {
+        const p = state.book.parts[i];
+        await load([p.cover, p.body], state.starts[i]);
+        state.counts[i] = containers().length;
+        recomputeStarts();
+      }
+      state.counted = true;
+    });
+    // 住所 #ep=<話id>&line=<原稿の行> が付いていれば、その話の編と頁を開き、その段落を選ぶ（巻物の「見開きで見る」から）。
+    // 起動の途中で編が選ばれていたら、そちらを開く
+    const want = state.bootPick == null ? parseHash() : null;
+    const wantPart = want ? state.book.parts.findIndex((p) => p.episodes.some((e) => e.id === want.ep)) : -1;
+    const shown = await showPart(state.bootPick ?? (wantPart >= 0 ? wantPart : 0));
+    if (shown && wantPart >= 0) await goToAddress(want);
+    if (!shown) await queue; // 後から選ばれた編が組み終わるまで待ってから、帯に秒を出す
     firstShown.at = performance.now();
     state.bootMs = firstShown.at - t0;
     ui.status.textContent = `起動 ${(state.bootMs / 1000).toFixed(2)} 秒`;

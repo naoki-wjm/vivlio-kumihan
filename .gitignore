@@ -1,0 +1,18 @@
+# 作業用ドキュメント（ローカル専用。リポには含めない）
+AGENTS.md
+CLAUDE.md
+
+# 環境依存・秘密
+.env
+.env.*
+!.env.example
+
+# 本ごとの設定・原稿の写しと、組んだ物（手元専用）
+books-local/
+out/
+
+# Node
+node_modules/
+.vivliostyle/
+# 組版用のブラウザ（npm run browser で取る。ユーザーのキャッシュを汚さないため）
+.browsers/

@@ -1,0 +1,103 @@
+/* vivlio-kumihan 縦書き文庫テーマ：共通（紙・電子の両方で読む）
+ * @import は使わない。紙は common → print → 自動生成、電子は common → epub → 自動生成 の順に並べる。
+ * 数字は変数で受け、値は本ごとの設定から作る CSS が渡す。
+ */
+:root {
+  writing-mode: vertical-rl;
+  -epub-writing-mode: vertical-rl;
+  -webkit-writing-mode: vertical-rl;
+  font-family: var(--kh-font-family, "Noto Serif JP", "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", serif);
+  line-height: var(--kh-line-height, 1.75);
+  font-kerning: none;
+  font-feature-settings: normal;
+  /* 行頭の小書きかなは許す。ぶら下げは句読点だけ */
+  line-break: normal;
+  hanging-punctuation: allow-end;
+  /* 約物の詰め（Vivliostyle の text-spacing）はしない：全角のまま字数を数える */
+  text-spacing: none;
+}
+
+body {
+  margin: 0;
+}
+
+/* 段落は詰めて組み、字下げは原稿の全角空白に任せる（「 『 始まりは天付きのまま） */
+p {
+  margin: 0;
+  text-indent: 0;
+  text-align: justify;
+  orphans: 1;
+  widows: 1;
+}
+
+p.blank {
+  height: 1em;
+}
+
+/* ルビは親文字の半分。行の箱を押し広げないよう line-height を詰める */
+ruby > rt {
+  font-size: 0.5em;
+  line-height: 1;
+}
+
+/* 縦中横（「!?」など） */
+.tcy {
+  text-combine-upright: all;
+  -webkit-text-combine: horizontal;
+  -epub-text-combine: horizontal;
+}
+
+h1, h2 {
+  font-weight: normal;
+}
+
+/* 話の題（showEpisodeTitles が true の本だけ出る） */
+.kh-episode-title {
+  font-size: 1.4em;
+  margin-block: 0 2em;
+  margin-inline: 3em 0;
+}
+
+/* 追い込みの区切り記号。前後を一行ずつ空ける（頁の変わり目では Vivliostyle が空きを切り捨てる） */
+.kh-separator {
+  margin-block: var(--kh-line-pitch, 1.75em);
+}
+
+/* 扉 */
+.kh-book-title {
+  font-size: 1.8em;
+  margin: 0;
+}
+
+.kh-book-author {
+  margin-block-start: 2em;
+}
+
+/* 目次 */
+#toc h2 {
+  font-size: 1.4em;
+  margin-block: 0 2em;
+}
+
+#toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#toc a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* 章扉 */
+.kh-part-cover-image {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  margin: 0 auto;
+}
+
+.page-break {
+  break-before: page;
+}

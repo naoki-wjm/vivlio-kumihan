@@ -1,0 +1,167 @@
+// 組版の画面（studio）のサーバー。127.0.0.1 だけで待ち受ける。
+// 画面は Vivliostyle の CoreViewer をそのまま置き、一編ずつ組む。段落を直すと原稿の「写し」に書き、HTML を作り直す。
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { ROOT, now, sec, generate, hrefFor } from '../build.js';
+import { loadManuscripts } from '../manuscript.js';
+import { copyDirOf, ensureCopy, replaceLines, readLines } from '../source.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.join(HERE, 'public');
+const require = createRequire(import.meta.url);
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json; charset=utf-8',
+};
+
+/** base の中にあるファイルだけを返す（../ で外へ出させない） */
+function safeJoin(base, rel) {
+  const p = path.resolve(base, '.' + path.posix.normalize('/' + decodeURIComponent(rel)));
+  if (p !== base && !p.startsWith(base + path.sep)) return null;
+  return p;
+}
+
+function sendFile(res, file) {
+  if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    res.writeHead(404).end('not found');
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
+  fs.createReadStream(file).pipe(res);
+}
+
+function sendJson(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+/** CoreViewer の CommonJS 版を、ブラウザで window.Vivliostyle として読めるよう包む */
+function coreBundle() {
+  const file = require.resolve('@vivliostyle/core');
+  const code = fs.readFileSync(file, 'utf8').replace(/\/\/# sourceMappingURL=.*$/m, '');
+  return `(function(){var module={exports:{}};var exports=module.exports;\n${code}\n;window.Vivliostyle=module.exports;})();\n`;
+}
+
+export async function startStudio(book, { port = 13300, host = '127.0.0.1' } = {}) {
+  // 1. 写しを用意する（元の原稿フォルダは読むだけ）
+  const original = loadManuscripts(book, () => {}, book.source.dir);
+  const files = original.parts.flatMap((p) => p.episodes);
+  const report = ensureCopy(book, files);
+  const copyDir = copyDirOf(book);
+  const count = (s) => report.filter((r) => r.status === s).length;
+  console.log(`原稿の写し: ${copyDir}`);
+  console.log(`  新しく写した ${count('copied')} / そのまま使う ${count('kept')} / 元の側が写した後に変わった ${count('original-changed')} / 元に無い ${count('original-missing')}`);
+  for (const r of report.filter((x) => x.status === 'original-changed')) console.log(`  注意: 元の原稿が写した後に変わっています（写しはそのまま）: ${r.name}`);
+
+  // 2. 写しから HTML を作る
+  let g = generate(book, { source: 'copy' });
+  console.log(`HTML 生成: ${sec(g.genMs)}s`);
+
+  const epById = () => new Map(g.parts.flatMap((p) => p.episodes).map((ep) => [ep.id, ep]));
+  const assertInCopy = (file) => {
+    const p = path.resolve(file);
+    if (!p.startsWith(copyDir + path.sep)) throw new Error(`写しの外には書きません: ${p}`);
+    return p;
+  };
+  const bundle = coreBundle();
+
+  const bookInfo = () => {
+    const h = hrefFor(g.parts);
+    return {
+      title: book.title,
+      layout: {
+        charsPerLine: g.layout.charsPerLine,
+        linesPerPage: g.layout.linesPerPage,
+        // 画面の拡大率を決めるための、塗り足し込みの頁の大きさ（mm）
+        pageWidthMm: g.layout.W + 2 * (g.layout.bleed || 0),
+        pageHeightMm: g.layout.H + 2 * (g.layout.bleed || 0),
+      },
+      styles: ['/themes/common.css', '/themes/print.css', '/gen/studio-layout.css'],
+      front: ['/book/front-title.html', '/book/front-toc.html'],
+      parts: g.parts.map((p) => ({
+        id: p.id,
+        title: p.title,
+        cover: `/book/${h.part(p)}`,
+        body: `/book/${h.body(p)}`,
+        episodes: p.episodes.map((ep) => ({ id: ep.id, title: ep.title })),
+      })),
+      source: { kind: g.source.kind, changedOriginals: report.filter((r) => r.status === 'original-changed').map((r) => r.name) },
+    };
+  };
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, `http://${host}`);
+      const p = url.pathname;
+      if (req.method === 'GET' && (p === '/' || p === '/index.html')) return sendFile(res, path.join(PUBLIC, 'index.html'));
+      if (req.method === 'GET' && p === '/favicon.ico') return res.writeHead(204).end();
+      if (req.method === 'GET' && p.startsWith('/static/')) return sendFile(res, safeJoin(PUBLIC, p.slice('/static/'.length)));
+      if (req.method === 'GET' && p === '/vivliostyle.js') {
+        res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'max-age=3600' });
+        return res.end(bundle);
+      }
+      if (req.method === 'GET' && p.startsWith('/book/')) return sendFile(res, safeJoin(g.htmlDir, p.slice('/book/'.length)));
+      if (req.method === 'GET' && p.startsWith('/themes/')) return sendFile(res, safeJoin(path.join(ROOT, 'themes'), p.slice('/themes/'.length)));
+      if (req.method === 'GET' && p === '/gen/studio-layout.css') return sendFile(res, path.join(g.outDir, 'studio-layout.css'));
+      if (req.method === 'GET' && p === '/api/book') return sendJson(res, 200, bookInfo());
+
+      if (req.method === 'GET' && p === '/api/para') {
+        const ep = epById().get(url.searchParams.get('ep'));
+        if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
+        const start = Number(url.searchParams.get('start'));
+        const end = Number(url.searchParams.get('end') ?? start);
+        return sendJson(res, 200, { ep: ep.id, title: ep.title, start, end, text: readLines(ep.path, start, end) });
+      }
+
+      if (req.method === 'POST' && p === '/api/para') {
+        const body = JSON.parse(await readBody(req));
+        const ep = epById().get(body.ep);
+        if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
+        const file = assertInCopy(ep.path);
+        const t0 = now();
+        let range;
+        try {
+          range = replaceLines(file, Number(body.start), Number(body.end), body.expected, String(body.text));
+        } catch (e) {
+          if (e.code === 'CONFLICT') return sendJson(res, 409, { error: e.message, current: e.current });
+          throw e;
+        }
+        const t1 = now();
+        g = generate(book, { source: 'copy' });
+        const t2 = now();
+        console.log(`保存 ${ep.id} 行 ${range.start}-${range.end}（書き込み ${sec(t1 - t0)}s / HTML ${sec(t2 - t1)}s）`);
+        return sendJson(res, 200, { ok: true, ...range, writeMs: t1 - t0, genMs: t2 - t1 });
+      }
+      res.writeHead(404).end('not found');
+    } catch (e) {
+      console.error(e);
+      sendJson(res, 500, { error: String(e.message ?? e) });
+    }
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, resolve);
+  });
+  console.log(`組版の画面: http://${host}:${port}/  （止めるのは Ctrl+C）`);
+  return server;
+}

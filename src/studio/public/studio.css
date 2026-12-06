@@ -1,0 +1,104 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  font-family: "Yu Gothic UI", "Meiryo", sans-serif;
+  font-size: 14px;
+  background: #e8e6e1;
+}
+body {
+  display: flex;
+  flex-direction: column;
+}
+#bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #fff;
+  border-bottom: 1px solid #ccc;
+}
+#bar .right {
+  margin-left: auto;
+}
+#delay {
+  width: 5em;
+}
+#status {
+  color: #666;
+}
+main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+#viewer-wrap {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+}
+#viewer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+#panel {
+  width: 360px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: #fff;
+  border-left: 1px solid #ccc;
+  overflow: auto;
+}
+#para-head {
+  font-size: 13px;
+  color: #444;
+}
+#editor {
+  height: 12em;
+  font-family: "Yu Mincho", "Noto Serif JP", serif;
+  font-size: 16px;
+  line-height: 1.7;
+  resize: vertical;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#save-state {
+  color: #666;
+  font-size: 12px;
+}
+#nums {
+  border-collapse: collapse;
+  font-size: 14px;
+}
+#nums th {
+  text-align: left;
+  font-weight: normal;
+  color: #555;
+  padding: 3px 10px 3px 0;
+  white-space: nowrap;
+  vertical-align: top;
+}
+#nums td {
+  padding: 3px 0;
+}
+.note {
+  color: #777;
+  font-size: 12px;
+  margin: 0;
+}
+.up { color: #b33; }
+.down { color: #236; }
+
+/* 選んでいる段落（紙面の中の断片すべて） */
+[data-kh-src].kh-sel {
+  background: rgba(255, 214, 0, 0.35);
+}
+[data-kh-src] {
+  cursor: text;
+}

@@ -1,0 +1,67 @@
+/* vivlio-kumihan 縦書き文庫テーマ：紙だけ（PDF）
+ * 判型・余白・柱の中身は、本ごとの設定から作る CSS（out/ の print-layout.css）が後ろから足す。
+ */
+:root {
+  font-size: var(--kh-font-size, 9pt);
+}
+
+/* 柱とノンブル：下の余白に横組みの小さな字。中身と位置は自動生成 CSS が編ごとに入れる */
+@page :left {
+  @bottom-left {
+    writing-mode: horizontal-tb;
+    font-size: 7pt;
+    line-height: 1;
+    font-family: var(--kh-font-family, "Noto Serif JP", "Yu Mincho", serif);
+    text-align: left;
+    vertical-align: top;
+  }
+}
+@page :right {
+  @bottom-right {
+    writing-mode: horizontal-tb;
+    font-size: 7pt;
+    line-height: 1;
+    font-family: var(--kh-font-family, "Noto Serif JP", "Yu Mincho", serif);
+    text-align: right;
+    vertical-align: top;
+  }
+}
+
+/* 扉・目次：柱なし、奇数頁（右綴じなので左頁）から */
+.kh-front {
+  break-before: recto;
+}
+
+.kh-title {
+  padding-inline-start: 30%;
+}
+
+/* 紙の目次は編だけ、頁番号つき */
+#toc .kh-toc-part > ol {
+  display: none;
+}
+#toc .kh-toc-part {
+  margin-inline-end: 1em;
+}
+#toc .kh-toc-part > a::after {
+  content: "\3000" target-counter(attr(href url), page);
+  text-combine-upright: all;
+}
+
+/* 章扉：奇数頁。絵は @page の背景で塗り足しまで敷く（自動生成 CSS が編ごとに指定）。本文側の img は紙では隠す */
+.kh-part-cover {
+  break-before: recto;
+}
+.kh-part-cover.has-image .kh-part-cover-image {
+  display: none;
+}
+.kh-part-cover.has-image .kh-part-title {
+  visibility: hidden;
+  margin: 0;
+  font-size: 1em;
+}
+
+/* 話ごとに改頁する本（episodeBreak: page） */
+.kh-body.break-page .kh-episode + .kh-episode {
+  break-before: page;
+}

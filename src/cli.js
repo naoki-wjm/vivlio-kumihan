@@ -1,0 +1,133 @@
+#!/usr/bin/env node
+// vivlio-kumihan の入口。
+//   node src/cli.js <本の設定フォルダ or book.json> [--format pdf,epub] [--only <編id|話id>] [--parallel]
+//                   [--source auto|copy|original] [--html-only] [--inspect] [--studio [--port 13300]]
+// 例: node src/cli.js books-local/mybook --only 01-03
+import fs from 'node:fs';
+import path from 'node:path';
+import { ROOT, now, sec, loadBook, findBrowser, generate, writeConfig, runVivliostyle } from './build.js';
+import { inspectLayout } from './inspect.js';
+
+const USAGE = '使い方: node src/cli.js <本の設定フォルダ> [--format pdf,epub] [--only <編id|話id>] [--parallel] [--source auto|copy|original] [--html-only] [--inspect] [--studio [--port N]]';
+
+function parseArgs(argv) {
+  const opts = { formats: ['pdf', 'epub'], only: null, htmlOnly: false, book: null, parallel: false, source: 'auto', port: 13300 };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--format' || a === '-f') opts.formats = argv[++i].split(',');
+    else if (a === '--only') opts.only = argv[++i];
+    else if (a === '--html-only') opts.htmlOnly = true;
+    else if (a === '--parallel') opts.parallel = true;
+    else if (a === '--inspect') opts.inspect = true;
+    else if (a === '--studio') opts.studio = true;
+    else if (a === '--port') opts.port = Number(argv[++i]);
+    else if (a === '--source') opts.source = argv[++i];
+    else if (a === '--help' || a === '-h') opts.help = true;
+    else if (!opts.book) opts.book = a;
+    else throw new Error(`知らない引数です: ${a}`);
+  }
+  if (!['auto', 'copy', 'original'].includes(opts.source)) throw new Error('--source は auto / copy / original のどれかです');
+  return opts;
+}
+
+function printSummary(g) {
+  console.log(`原稿: ${g.source.kind === 'copy' ? '写し' : '元'}（${g.source.dir}）／並び順: ${g.orderSource}`);
+  for (const p of g.parts) console.log(`  ${p.id}（${p.title}）: ${p.episodes.length} 話`);
+  for (const w of g.layout.warnings) console.log(`警告: ${w}`);
+  const L = g.layout;
+  const f = (n) => n.toFixed(2);
+  console.log(`版面: ${L.charsPerLine}字×${L.linesPerPage}行 文字${f(L.font)}mm 行送り${f(L.pitch)}mm 行長${f(L.lineLength)}mm 版面幅${f(L.glyphBlockWidth)}mm`);
+  console.log(`      天${f(L.top)} 地${f(L.bottom)} ノド${f(L.inner)} 小口${f(L.outer)}mm（@page の左右余白は ノド${f(L.pageInner)} 小口${f(L.pageOuter)}mm）`);
+  if (g.warnings.length) {
+    const byKind = Object.groupBy(g.warnings, (w) => w.kind);
+    for (const [k, list] of Object.entries(byKind)) {
+      console.log(`原稿の注意 ${k}: ${list.length} 件`);
+      for (const x of list.slice(0, 5)) console.log(`    ${x.detail}`);
+    }
+  }
+  console.log(`HTML 生成: ${sec(g.genMs)}s（書き換え ${g.written} 件）→ ${g.htmlDir}`);
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.help || !opts.book) {
+    console.log(USAGE);
+    process.exit(opts.help ? 0 : 1);
+  }
+  const book = loadBook(opts.book);
+
+  if (opts.studio) {
+    const { startStudio } = await import('./studio/server.js');
+    await startStudio(book, { port: opts.port });
+    return;
+  }
+
+  const g = generate(book, opts);
+  printSummary(g);
+  if (opts.htmlOnly) return;
+
+  const browser = findBrowser(book);
+  if (!browser) console.log('注意: プロジェクト内のブラウザが見つかりません（npm run browser）。Vivliostyle 既定の取得に任せます');
+
+  if (opts.inspect) {
+    if (!browser) throw new Error('--inspect にはブラウザの場所が要ります（.browsers/ か KUMIHAN_BROWSER）');
+    const { file } = writeConfig(book, g, 'pdf');
+    const t0 = now();
+    const res = await inspectLayout({ root: ROOT, configFile: file, browser });
+    const totalMs = now() - t0;
+    const L = g.layout;
+    console.log(`組むだけ: 頁数 ${res.pageCount} / サーバー起動 ${sec(res.serverMs)}s / 組版 ${sec(res.layoutMs)}s / 合計 ${sec(totalMs + g.genMs)}s（HTML 生成込み）`);
+    const ref = book.reference?.episodeStarts ?? {};
+    const eps = g.parts.flatMap((p) => p.episodes);
+    const rows = [];
+    for (const ep of eps) {
+      const s = res.starts.find((x) => x.id === ep.id);
+      if (!s) continue;
+      const pageNo = s.pageIndex + 1; // 頁番号＝通し番号（先頭の頁が 1）
+      const want = ref[String(ep.serial)];
+      let diff = '';
+      if (want) {
+        const [wp, wl] = want.split('-').map(Number);
+        const delta = (pageNo - 1) * L.linesPerPage + s.line - ((wp - 1) * L.linesPerPage + wl);
+        diff = delta === 0 ? '一致' : `${delta > 0 ? '+' : ''}${delta} 行`;
+      }
+      rows.push({ serial: ep.serial, id: ep.id, title: ep.title, page: pageNo, line: s.line, lineRaw: s.lineRaw, want: want ?? '', diff });
+    }
+    for (const r of rows) console.log(`  ${String(r.serial).padStart(2)} ${r.id} p${r.page}-${r.line}${r.want ? `（既刊 p${r.want}）${r.diff}` : ''}  ${r.title}`);
+    const ends = [];
+    for (const p of g.parts) {
+      const lastEp = p.episodes.at(-1);
+      const s = res.starts.find((x) => x.id === lastEp?.id);
+      if (!s) continue;
+      // 最後の話の始まりから、続いている頁のうち本文の載った最後の頁
+      const after = res.lastLines.filter((x) => x.pageIndex >= s.pageIndex);
+      let last = after[0];
+      for (const x of after) { if (x.pageIndex === last.pageIndex + 1) last = x; else if (x.pageIndex > last.pageIndex + 1) break; }
+      ends.push({ part: p.title, page: last.pageIndex + 1, line: last.line });
+      console.log(`  ${p.title} の終わり: p${last.pageIndex + 1} の ${last.line} 行目`);
+    }
+    fs.writeFileSync(path.join(g.outDir, `inspect.${g.scope}.json`), JSON.stringify({ ...res, rows, ends, totalSec: Number(sec(totalMs + g.genMs)) }, null, 2));
+    return;
+  }
+
+  const jobs = opts.formats.map((f) => ({ f, ...writeConfig(book, g, f) }));
+  const t0 = now();
+  const results = [];
+  if (opts.parallel) {
+    results.push(...await Promise.all(jobs.map(async (j) => ({ ...j, ...(await runVivliostyle(j.file, browser, j.f)) }))));
+  } else {
+    for (const j of jobs) results.push({ ...j, ...(await runVivliostyle(j.file, browser, j.f)) });
+  }
+  const timing = { scope: g.scope, source: g.source.kind, htmlSec: Number(sec(g.genMs)), totalSec: Number(sec(now() - t0 + g.genMs)), formats: {} };
+  for (const r of results) {
+    timing.formats[r.f] = { sec: Number(sec(r.ms)), output: r.outFile, marks: r.marks.map((m) => [Number(sec(m.at)), m.line.slice(0, 120)]) };
+    console.log(`${r.f}: ${sec(r.ms)}s → ${r.outFile}`);
+  }
+  console.log(`合計: ${timing.totalSec}s`);
+  fs.writeFileSync(path.join(g.outDir, `timing.${g.scope}.json`), JSON.stringify(timing, null, 2));
+}
+
+main().catch((e) => {
+  console.error(e.stack ?? e.message ?? e);
+  process.exit(1);
+});

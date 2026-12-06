@@ -1,0 +1,38 @@
+/* vivlio-kumihan 縦書き文庫テーマ：電子だけ（EPUB）
+ * 本作り知見より: vh / flex は使わない。素の p で効かせる。改ページは話ごとのファイル分けに任せ、
+ * break-before: page を打ち消して白紙を挟ませない。
+ */
+.kh-front,
+.kh-part-cover,
+.kh-body {
+  break-before: auto;
+}
+
+.page-break {
+  break-before: auto;
+  height: 0;
+  margin-inline-start: 2em;
+}
+
+.kh-title {
+  margin-block-start: 3em;
+}
+
+/* 章扉は絵の頁。題は絵の中にあるので、読み上げ用に残して見た目では隠す */
+.kh-part-cover.has-image .kh-part-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.kh-part-cover-image {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+#toc .kh-toc-part > ol {
+  margin-inline-start: 1em;
+}

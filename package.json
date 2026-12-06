@@ -1,0 +1,21 @@
+{
+  "name": "vivlio-kumihan",
+  "version": "0.0.1",
+  "private": true,
+  "description": "縦書きの本を Markdown 原稿から Vivliostyle で組む道具（試作）",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node src/cli.js",
+    "inspect": "node src/cli.js --inspect",
+    "studio": "node src/cli.js --studio",
+    "browser": "browsers install chrome@158.0.8127.88 --path .browsers"
+  },
+  "dependencies": {
+    "@vivliostyle/cli": "11.6.0",
+    "puppeteer-core": "25.10.0"
+  }
+}

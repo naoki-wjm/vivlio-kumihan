@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>組版工房</title>
+<link rel="stylesheet" href="/static/studio.css">
+</head>
+<body>
+<header id="bar">
+  <select id="part" title="編"></select>
+  <button id="prev" title="前の見開き（←）">◀</button>
+  <span id="pageinfo">…</span>
+  <button id="next" title="次の見開き（→）">▶</button>
+  <span id="status">準備中…</span>
+  <label class="right">組み直しまで <input id="delay" type="number" min="200" max="5000" step="100" value="800"> ミリ秒</label>
+</header>
+<main>
+  <div id="viewer-wrap"><div id="viewer"></div></div>
+  <aside id="panel">
+    <div id="para-head">段落をクリックすると、ここで原稿が開きます</div>
+    <textarea id="editor" disabled spellcheck="false"></textarea>
+    <div class="row">
+      <button id="revert" disabled title="この段落を開いた時の文に戻す">開いた時に戻す</button>
+      <span id="save-state"></span>
+    </div>
+    <table id="nums">
+      <tr><th>段落の行数</th><td id="n-lines">－</td></tr>
+      <tr><th>最後の行の字数</th><td id="n-last">－</td></tr>
+      <tr><th>頁の残り</th><td id="n-room">－</td></tr>
+      <tr><th>編の頁数</th><td id="n-pages">－</td></tr>
+      <tr><th>編の最後の頁</th><td id="n-end">－</td></tr>
+      <tr><th>開いた時から</th><td id="n-delta">－</td></tr>
+      <tr><th>組み直し</th><td id="n-time">－</td></tr>
+    </table>
+    <p class="note">空行を入れると段落が分かれます。「［＃改ページ］」だけの段落は改頁。</p>
+  </aside>
+</main>
+<script src="/vivliostyle.js"></script>
+<script src="/static/studio.js"></script>
+</body>
+</html>

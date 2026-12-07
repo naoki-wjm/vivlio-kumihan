@@ -1,5 +1,6 @@
 // 組版に渡す HTML を作る。CSS はここでは書かず、Vivliostyle の theme で後から足す。
 import { escapeHtml } from './ruby.js';
+import { episodeBreakOf, breakClass } from './fixed.js';
 
 function page({ lang, title, htmlClass = '', bodyClass = '', body }) {
   return `<!DOCTYPE html>
@@ -82,17 +83,18 @@ ${separator ? `<p class="kh-separator" aria-hidden="true">${escapeHtml(separator
 
 /**
  * 一編の本文を一つの文書にする。
- * episodeBreak: "page" なら話ごとに改頁（見出し付き向け）、"run-in" なら追い込みで区切り記号を挟む。
+ * episodeBreak: "page" なら話ごとに改頁（見出し付き向け）、"recto" なら改丁（奇数頁から）、"verso" なら見開きの右（偶数頁から）、
+ * "run-in" なら追い込みで区切り記号を挟む。
  */
 export function partBodyHtml(book, part, episodes) {
-  const runIn = (book.episodeBreak ?? 'page') === 'run-in';
+  const runIn = episodeBreakOf(book) === 'run-in';
   const sections = episodes.map(({ ep, paragraphs }, i) =>
     episodeSection(book, ep, paragraphs, { separator: runIn && i > 0 ? book.episodeSeparator ?? '＊' : null }));
   return page({
     lang: book.language,
     title: part.title,
-    htmlClass: `kh-body part-${part.id}${runIn ? ' run-in' : ' break-page'}`,
-    body: `<div class="kh-body part-${part.id}${runIn ? ' run-in' : ' break-page'}">
+    htmlClass: `kh-body part-${part.id} ${breakClass(book)}`,
+    body: `<div class="kh-body part-${part.id} ${breakClass(book)}">
 ${sections.join('\n')}
 </div>`,
   });

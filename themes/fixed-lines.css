@@ -10,6 +10,10 @@
 .kh-fixed .kh-pg + .kh-pg {
   break-before: page;
 }
+/* 改丁・改見開きで道具が入れた白頁：柱とノンブルを出さない（中身の無い頁の型） */
+.kh-fixed .kh-pg-blank {
+  page: kh-blank;
+}
 
 .kh-fixed p.kh-ln {
   margin: 0;

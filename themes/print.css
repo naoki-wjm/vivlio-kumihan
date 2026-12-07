@@ -65,3 +65,10 @@
 .kh-body.break-page .kh-episode + .kh-episode {
   break-before: page;
 }
+/* 改丁の本（episodeBreak: recto）は奇数頁から、見開きの右から（verso）は偶数頁から */
+.kh-body.break-recto .kh-episode + .kh-episode {
+  break-before: recto;
+}
+.kh-body.break-verso .kh-episode + .kh-episode {
+  break-before: verso;
+}

@@ -58,6 +58,14 @@ h1, h2 {
   margin-inline: 3em 0;
 }
 
+/* 本文の中の見出しの注記（［＃「…」は中見出し］など）。電子とブラウザ任せの紙だけ（自前の折り返しは src/fixed.js が字の大きさを書く） */
+.kh-note-hd.kh-hd-large {
+  font-size: 1.5em;
+}
+.kh-note-hd.kh-hd-medium {
+  font-size: 1.2em;
+}
+
 /* 追い込みの区切り記号。前後を一行ずつ空ける（頁の変わり目では Vivliostyle が空きを切り捨てる） */
 .kh-separator {
   margin-block: var(--kh-line-pitch, 1.75em);

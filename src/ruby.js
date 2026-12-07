@@ -1,6 +1,8 @@
 // 青空文庫式の注記を HTML に変える。
 //   ルビ: |漢字《かんじ》 ・ ｜漢字《かんじ》 ・ 漢字《かんじ》（縦棒なしは直前の漢字の連なりに掛ける）
-//   改ページ: ［＃改ページ］（行の中にあっても、その位置で段落を割る）
+//   改ページ: ［＃改ページ］（行の中にあっても、その位置で段落を割る）。［＃改丁］［＃改見開き］もここでは改ページ
+//   見出し: ［＃「…」は大見出し／中見出し／小見出し］（直前の字を見出しの大きさに）。［＃ページの左右中央］は外す
+//   （改丁・改見開き・左右中央・見出しの行を紙面どおりに組むのは、紙の自前の折り返し src/fixed.js）
 
 const HAN = '\\p{Script=Han}々〆〇ヶヵ';
 const RUBY_RE = new RegExp(
@@ -38,8 +40,20 @@ export function convertInline(line, warn = () => {}, opts = {}) {
   // 変換されずに残った記号は、原稿の書き損じの目印として報告だけする
   if (/《|》/.test(html)) warn('stray-ruby-bracket', line);
   if (/[|｜]/.test(html)) warn('stray-ruby-bar', line);
+  // 見出しの注記：「見出しの字［＃「見出しの字」は中見出し］」の見出しの字を、見出しの字の大きさにする
+  //（紙の自前の折り返しでは src/fixed.js が見出しの行として組む。ここは電子とブラウザ任せの紙）
+  for (let m; (m = /［＃「([^」］]+)」は(大|中|小)見出し］/.exec(html));) {
+    const t = escapeHtml(m[1]);
+    const head = html.slice(0, m.index);
+    const level = { 大: 'large', 中: 'medium', 小: 'small' }[m[2]];
+    const wrapped = head.endsWith(t) ? `${head.slice(0, -t.length)}<span class="kh-note-hd kh-hd-${level}">${t}</span>` : head;
+    html = wrapped + html.slice(m.index + m[0].length);
+  }
   html = html.replace(NOTE_RE, (all, body) => {
-    if (body === '改ページ' || body === '改頁') return PAGE_BREAK;
+    // 改丁（奇数頁から）・改見開き（偶数頁から）は、ここでは改ページとして扱う（頁の奇数・偶数を合わせるのは紙の自前の折り返しだけ）
+    if (body === '改ページ' || body === '改頁' || body === '改丁' || body === '改見開き') return PAGE_BREAK;
+    // 左右中央は紙の自前の折り返しだけ（src/fixed.js）。ここでは外す
+    if (body === 'ページの左右中央') return '';
     warn('unknown-note', all);
     return all;
   });

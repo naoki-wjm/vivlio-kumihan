@@ -154,8 +154,7 @@ body.narrow #status,
 body.low #status {
   font-size: 11px;
 }
-body.narrow #to-maki:not([hidden]),
-body.low #to-maki:not([hidden]) {
+#to-maki:not([hidden]) {
   display: inline-block;
 }
 html:has(body.narrow) {

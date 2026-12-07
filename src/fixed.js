@@ -6,7 +6,7 @@
 //   - ルビの読みは組みの外（絶対配置）に描き、升を動かさない。位置は字の大きさ（em）と行の真ん中だけで決め、書体の上下の高さに頼らない
 // 紙（PDF）と見開きの画面だけに使う。電子（EPUB）は読む側が字の大きさを変えるので、今まで通りの段落のまま。
 import { breakParagraph } from './linebreak.js';
-import { escapeHtml } from './ruby.js';
+import { escapeHtml, wrapTokensHtml } from './ruby.js';
 
 // 本文の中の区切りの注記：改ページ（次の頁）・改丁（次の奇数頁＝左頁。間に白頁が入る）・改見開き（次の偶数頁＝見開きの右）
 const NOTE_BREAK = /［＃(改ページ|改頁|改丁|改見開き)］/u;
@@ -246,16 +246,22 @@ export function planPart(book, layout, part, opts = {}) {
  * 行の中身の HTML。ルビの読みは <span class="kh-rt">（<rt> は WebKit が絶対配置を受け付けない）（組みの外に絶対配置。位置は読みの字の大きさ＝0.5em を単位に書く）。
  * 読みは行の字の後ろにまとめて置く（WebKit は、字の間に絶対配置の物があると、改行させない指定でもそこで行を割った）
  */
+// 読みの書体は、包み（<em>・<strong>）ではなく印で付ける。斜体の <em> は箱にして傾けるので（themes/fixed-lines.css）、
+// 行の後ろにまとめて置く読みを包むと、読みの位置の基準がその箱に変わってしまう
+const rtClass = (t) => 'kh-rt' + (t.italic ? ' kh-rt-i' : '') + (t.bold ? ' kh-rt-b' : '');
+
 function lineHtml(tokens) {
   let cell = 0; // 行頭からの升（em）
-  let html = '';
   let rts = '';
-  for (const t of tokens) {
+  // 字に付ける印（傍点・傍線・太字・斜体）は src/ruby.js と同じ包み。見出しの注記の字の大きさは付けない（升目が崩れる）。
+  // ルビの読みは、親字が太字・斜体なら同じ書体に（傍点・傍線は読みに付けない）
+  const html = wrapTokensHtml(tokens, (t) => {
+    let out;
     if (t.ruby) {
       const b = t.width;
       const chars = [...t.ruby.rt];
       const r = chars.length;
-      html += `<span class="kh-rb">${escapeHtml(t.ruby.base)}</span>`;
+      out = `<span class="kh-rb">${escapeHtml(t.ruby.base)}</span>`;
       if (r > 1 && r < 2 * b) {
         // 親字より短い読み（二字以上）：Chrome の本物のルビと同じく、親字の長さいっぱいに配る（ruby-align: space-around）。
         // 余り（親字の長さ − 読みの長さ。親字の em）を読みの字数で割った g を字の間に、g/2 を両端に置く。
@@ -263,21 +269,22 @@ function lineHtml(tokens) {
         const g = (b - r / 2) / r;
         chars.forEach((c, k) => {
           const top = 2 * (cell + g / 2 + k * (0.5 + g)); // 読みの em
-          rts += `<span class="kh-rt" style="top: ${Number(top.toFixed(4))}em">${escapeHtml(c)}</span>`;
+          rts += `<span class="${rtClass(t)}" style="top: ${Number(top.toFixed(4))}em">${escapeHtml(c)}</span>`;
         });
       } else {
         // 一字の読み・親字と同じ長さ・親字より長い読み：読みの真ん中を親字の真ん中に（長い読みは前後へ均等にはみ出す）。
         // 読みの字は親字の半分の大きさなので、読みの em では 2 倍
         const top = 2 * cell + b - r / 2;
-        rts += `<span class="kh-rt" style="top: ${top}em">${escapeHtml(t.ruby.rt)}</span>`;
+        rts += `<span class="${rtClass(t)}" style="top: ${top}em">${escapeHtml(t.ruby.rt)}</span>`;
       }
     } else if (t.tcy) {
-      html += `<span class="tcy">${escapeHtml(t.text)}</span>`;
+      out = `<span class="tcy">${escapeHtml(t.text)}</span>`;
     } else {
-      html += escapeHtml(t.text);
+      out = escapeHtml(t.text);
     }
     cell += t.width;
-  }
+    return out;
+  }, { skip: ['hd'] });
   return html + rts;
 }
 

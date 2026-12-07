@@ -25,6 +25,7 @@ if (on) {
   document.documentElement.classList.add('kh-lines-tool');
 }
 
+const MARK_NOTE = /^［＃(?:「[^」]*」(?:に|は)|)[^「」］]*(?:傍点|傍線|鎖線|破線|波線|太字|斜体|縦中横)(?:終わり)?］$/;
 const isBrk = (n) => n.nodeType === 1 && n.classList.contains('kh-brk');
 
 /** 段落の中身を、組みの単位に分ける。字は一つずつ、ルビ・縦中横・注記は塊のまま */
@@ -39,11 +40,12 @@ function tokensOf(p) {
           out.push({ text: c, width: 1, node: n, offset: k });
         }
       } else if (n.nodeType === 1) {
-        if (isBrk(n) || n.tagName === 'BR') continue;
+        if (isBrk(n) || n.tagName === 'BR' || n.classList.contains('mk')) continue; // 斜体・太字の記号の印は升を取らない
         if (n.tagName === 'RUBY') {
           const base = [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.data).join('');
           out.push({ text: base, width: Math.max(1, [...base].length), ruby: true, el: n });
         } else if (n.classList.contains('tcy')) out.push({ text: n.textContent, width: 1, tcy: true, el: n });
+        else if (n.classList.contains('note') && MARK_NOTE.test(n.textContent)) continue; // 傍点・傍線・太字などの印の注記は、紙でも升を取らない
         else if (n.dataset.raw != null) out.push({ text: n.textContent, width: Math.max(1, [...n.textContent].length), el: n });
         else walk(n);
       }
@@ -99,6 +101,7 @@ function rebreak(p) {
   if (!p.isConnected) return;
   const units = caretUnits(p);
   for (const b of [...p.querySelectorAll('.kh-brk')]) b.remove();
+  for (const s of [...p.querySelectorAll('.sk')]) s.replaceWith(...s.childNodes);
   p.normalize();
   const cpl = state.book.layout.charsPerLine;
   const lines = breakTokens(tokensOf(p), cpl);
@@ -110,7 +113,30 @@ function rebreak(p) {
       rest.before(mark());
     } else t.el.before(mark());
   }
+  if (SKEW) for (const em of p.querySelectorAll('em')) skewRuns(em);
   if (units != null) placeCaret(p, units);
+}
+
+// 斜体の向き：WebKit は縦書きの斜体を「縦の線は立てたまま、横の線を右上がり」に描く。Chromium は横書きと同じ向きに倒すので、
+// 紙（themes/fixed-lines.css）と同じに、行ごとのひと続きを箱にして傾ける。打っている間に箱の外へ入った字は、次に折り直す時に箱へ入る
+const SKEW = on && !(/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent));
+if (SKEW) document.documentElement.classList.add('kh-skew');
+function skewRuns(em) {
+  let run = [];
+  const close = () => {
+    if (run.length) {
+      const s = document.createElement('span');
+      s.className = 'sk';
+      run[0].before(s);
+      s.append(...run);
+    }
+    run = [];
+  };
+  for (const n of [...em.childNodes]) {
+    if (isBrk(n)) close();
+    else run.push(n);
+  }
+  close();
 }
 
 let timer = null;

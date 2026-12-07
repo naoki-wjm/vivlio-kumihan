@@ -38,3 +38,23 @@
   margin: 0;
   padding: 0;
 }
+
+/* 斜体：縦書きでは、字の縦の線を立てたまま横の線を右上がりにする（WebKit の縦書きの斜体と同じ向き）。
+   Chromium の作り物の斜体は横書きと同じ向きに倒れるので使わず、行の中のひと続きを箱にして傾ける。
+   行は道具が割ってあるので、箱が行をまたぐ事は無い */
+.kh-fixed em {
+  font-style: normal;
+  display: inline-block;
+  transform: skewY(-20deg);
+}
+.kh-fixed em em {
+  display: inline;
+  transform: none;
+}
+/* 斜体・太字の親字に付く読み。斜体は親字と同じ傾きにし、親字の箱と一続きに見えるよう、行の真ん中からの離れ（字の 0.75 倍）ぶん上へ送る */
+.kh-fixed span.kh-rt.kh-rt-b {
+  font-weight: bold;
+}
+.kh-fixed span.kh-rt.kh-rt-i {
+  transform: translateY(-0.546em) skewY(-20deg);
+}

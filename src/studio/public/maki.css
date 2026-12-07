@@ -332,3 +332,23 @@ a.button {
 #ep-head[hidden] {
   display: none;
 }
+/* Markdown の斜体・太字。記号は小さく薄く残す（消せば外れる） */
+#paper em {
+  font-style: italic;
+}
+#paper strong {
+  font-weight: bold;
+}
+#paper .mk {
+  font-size: 0.5em;
+  color: #b0b0b0;
+  user-select: none;
+}
+/* Chromium では、斜体を行ごとの箱にして傾ける（maki-lines.js の skewRuns。向きと強さは紙と同じ） */
+.kh-skew #paper em {
+  font-style: normal;
+}
+.kh-skew #paper em .sk {
+  display: inline-block;
+  transform: skewY(-20deg);
+}

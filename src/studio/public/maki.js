@@ -56,8 +56,38 @@
     return r;
   }
 
-  /** 原稿の一行を、紙面の段落の中身にする */
+  // Markdown の斜体（*…*）・太字（**…**）・両方（***…***）。一行の中で対になっていて、内側の端が空白でない物だけ
+  const EMPH_RE = /(?<!\*)(\*{1,3})(?![\s\u3000*])([^*\n]+?)(?<![\s\u3000])\1(?!\*)/g;
+  /** 記号の印。小さく薄く見せ、消せば斜体・太字が外れる。保存の時は記号の字に戻る */
+  function makeMark(stars) {
+    const s = document.createElement('span');
+    s.className = 'mk';
+    s.contentEditable = 'false';
+    s.dataset.raw = stars;
+    s.textContent = stars;
+    return s;
+  }
+
+  /** 原稿の一行を、紙面の段落の中身にする（斜体・太字の中は、ふつうの字と同じに打てる） */
   function renderLine(text) {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of text.matchAll(EMPH_RE)) {
+      if (m.index > last) frag.append(renderPlain(text.slice(last, m.index)));
+      const n = m[1].length;
+      // 両方の時は、太字を外・斜体を内にする（斜体の箱を行ごとに作る都合。maki-lines.js）
+      let el = document.createElement(n === 1 ? 'em' : 'strong');
+      const outer = el;
+      if (n === 3) { const inner = document.createElement('em'); el.append(inner); el = inner; }
+      el.append(renderPlain(m[2]));
+      frag.append(makeMark(m[1]), outer, makeMark(m[1]));
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) frag.append(renderPlain(text.slice(last)));
+    return frag;
+  }
+
+  function renderPlain(text) {
     const frag = document.createDocumentFragment();
     let last = 0;
     for (const m of text.matchAll(TOKEN_RE)) {
@@ -866,14 +896,15 @@
   }
 
   // ---- 段落を離れたら、打ち込まれた記法（|漢字《かんじ》・！？ など）を塊に直す ----
-  const RAW_HINT = /《|[！？!?]{2}|［＃/;
+  const RAW_HINT = /《|[！？!?]{2}|［＃|\*/;
   function settleParagraph(p) {
     if (!p || !p.isConnected || state.composing) return;
     let hasRawText = false;
     const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
     let n;
     while ((n = walker.nextNode())) if (!n.parentElement.closest('[data-raw]') && RAW_HINT.test(n.data)) { hasRawText = true; break; }
-    if (!hasRawText) return;
+    // 斜体・太字の印が絡む段落は、片方の印を消した時に外れるよう、離れるたびに組み直す
+    if (!hasRawText && !p.querySelector('.mk, em, strong, i, b')) return;
     p.replaceChildren(renderLine(lineOf(p)));
   }
 

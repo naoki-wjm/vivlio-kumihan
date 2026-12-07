@@ -205,6 +205,10 @@ export function screenWebkitCss() {
     'ruby > rt { display: none; }',
     'ruby { position: relative; }',
     'ruby::after { content: attr(data-kh-rt); position: absolute; left: 0; margin-left: 1em; top: 50%; transform: translateY(-50%); font-size: 0.5em; line-height: 1; white-space: nowrap; }',
+    // 斜体：紙と Chromium は箱にして傾ける（themes/fixed-lines.css）が、WebKit の Vivliostyle はその箱を頁からはみ出すと見て
+    // 頁を早く送ってしまう。WebKit の縦書きの斜体はもともと手本にした向きなので、ここでは素の斜体に戻す
+    '.kh-fixed em { font-style: italic; display: inline; transform: none; }',
+    '.kh-fixed span.kh-rt.kh-rt-i { font-style: italic; transform: none; }',
   ];
   for (let b = 1; b <= RUBY_PAD_MAX_BASE; b++) {
     for (let d = 1; d <= RUBY_PAD_MAX_OVER; d++) {

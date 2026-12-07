@@ -243,3 +243,4 @@ body.narrow #book-title, body.low #book-title,
 body.narrow #part-name, body.low #part-name {
   display: none;
 }
+body.narrow #to-list, body.low #to-list { display: none; }

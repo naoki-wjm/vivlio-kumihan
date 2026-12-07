@@ -283,7 +283,7 @@
     const range = `p.${pageNo(e.start.page)} の ${e.start.line} 行目〜p.${pageNo(e.end.page)} の ${e.end.line} 行目`;
     let body;
     let occupied; // 目安と比べる行数
-    if (state.book.episodeBreak === 'page') {
+    if (state.book.episodeBreak !== 'run-in') {
       body = `${e.pages} 頁（最後の頁は ${e.lastPageLines} 行）`;
       occupied = (e.pages - 1) * L + e.lastPageLines;
     } else {
@@ -310,7 +310,7 @@
     const rest = limit - occupied;
     const label = t.pages > 0 ? `${t.pages} 頁` : `${t.lines} 行`;
     if (rest < 0) return `目安 ${label}を ${-rest} 行あふれ`;
-    if (state.book.episodeBreak === 'page' && t.pages > 0) {
+    if (state.book.episodeBreak !== 'run-in' && t.pages > 0) {
       const endPage = Math.ceil(occupied / L);
       const endLine = occupied - (endPage - 1) * L;
       return endPage === t.pages
@@ -345,7 +345,7 @@
     }
     // 話ごとに改頁する本では、話の最後の頁の残りがそのまま使えるので、段落の位置に関わらず出す
     const e = s.episode;
-    if (state.book.episodeBreak === 'page' && e && e.lastPageLines < L.linesPerPage) {
+    if (state.book.episodeBreak !== 'run-in' && e && e.lastPageLines < L.linesPerPage) {
       roomRow.hidden = false;
       ui.nRoom.textContent = `この話の最後の頁 p.${pageNo(e.end.page)} は ${e.lastPageLines} 行で終わり、あと ${L.linesPerPage - e.lastPageLines} 行入る`;
     }
@@ -359,7 +359,7 @@
       const paraD = p && b.para ? `段落 ${sign(p.lines - b.para.lines)} 行・` : '';
       let epD = '';
       if (s.episode && b.episode) {
-        epD = state.book.episodeBreak === 'page'
+        epD = state.book.episodeBreak !== 'run-in'
           ? `この話 ${sign(s.episode.pages - b.episode.pages)} 頁（最後の頁 ${sign(s.episode.lastPageLines - b.episode.lastPageLines)} 行）・`
           : `この話 ${sign(s.episode.textLines - b.episode.textLines)} 行・`;
       }
@@ -492,7 +492,9 @@
     let maxLine = 0;
     for (const e of eps.values()) for (const k of e.lines) maxLine = Math.max(maxLine, Number(k.split(':')[1]));
     const L = state.book.layout.linesPerPage;
-    if (eps.size && (maxLine !== L || irregular)) {
+    // 自前の折り返しでは頁の切れ目を道具が決めるので、どの頁も埋まらない短い本（書き始めの本）は崩れではない。行数を超えた時だけ知らせる
+    const wrongLines = state.book.lines === 'own' ? maxLine > L : maxLine !== L;
+    if (eps.size && (wrongLines || irregular)) {
       const msg = irregular
         ? `この画面では行送りが ${irregular} か所崩れています（頁割りが紙と違う見込み。例：${example}・${IS_WEBKIT ? 'WebKit 用の手当てあり' : '手当てなし'}）`
         : `この画面では一頁 ${maxLine} 行で組まれています（設定は ${L} 行。頁割りが紙と違います）`;
@@ -767,6 +769,7 @@
     VIEW_OPTS.zoom = fitZoom();
     showBookTitle();
     $('part-name').hidden = !state.book.parts.some((p) => p.canRename);
+    $('to-list').href = BASE + '/maki';
     state.book.parts.forEach((p, i) => ui.part.append(new Option(p.title, String(i))));
     ui.status.textContent = '頁数を数えています…';
     const firstShown = { at: null };

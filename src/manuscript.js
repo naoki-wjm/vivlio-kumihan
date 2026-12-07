@@ -1,4 +1,5 @@
 // 原稿フォルダを読み、並び順を決め、話ごとの中身を取り出す。
+import { NO_TITLE } from './contents.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { convertInline, PAGE_BREAK } from './ruby.js';
@@ -90,7 +91,13 @@ export function loadManuscripts(book, warn, dir = book.source.dir) {
 
   let order;
   let orderSource;
-  if (Array.isArray(src.order) && src.order.length) {
+  // 工房で作った本：目録（contents.json）の並び順。どの部に入るかも目録が決める
+  const native = Array.isArray(book.contents?.order) ? book.contents.order : null;
+  const partOf = new Map((native ?? []).flatMap((o) => (o.episodes ?? []).map((n) => [n, String(o.part)])));
+  if (native) {
+    order = [...partOf.keys()];
+    orderSource = '目録の並び順';
+  } else if (Array.isArray(src.order) && src.order.length) {
     order = src.order.map((n) => n.replace(/\.md$/i, ''));
     orderSource = '設定の order';
   } else if (src.tocNote) {
@@ -112,7 +119,7 @@ export function loadManuscripts(book, warn, dir = book.source.dir) {
     }
     if (seen.has(name)) continue;
     if (!requireTags.every((t) => (file.meta.tags ?? []).includes(t))) continue;
-    const part = parts.find((p) => matchPart(p, file));
+    const part = native ? parts.find((p) => String(p.id) === partOf.get(name)) : parts.find((p) => matchPart(p, file));
     if (!part) continue;
     seen.add(name);
     part.episodes.push(file);
@@ -139,7 +146,7 @@ export function loadManuscripts(book, warn, dir = book.source.dir) {
       ep.id = `${String(pi + 1).padStart(2, '0')}-${String(ei + 1).padStart(2, '0')}`;
       const m = titleRe?.exec(ep.name);
       // 元の題（ファイル名から）と、目録に控えた直し
-      ep.baseTitle = m ? m[1] : ep.name;
+      ep.baseTitle = m ? m[1] : native ? NO_TITLE : ep.name;
       ep.title = book.contents?.episodes?.[ep.name] ?? ep.baseTitle;
     }
   }

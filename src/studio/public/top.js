@@ -50,6 +50,65 @@
   }
   addEventListener('resize', retarget);
 
+  // ---- 新しい本を作る：書名・フォルダ名・テンプレートを決めると、本棚に本のフォルダが出来て、その本が開く ----
+  const nf = {
+    open: document.getElementById('new-open'), form: document.getElementById('new-form'),
+    title: document.getElementById('new-title'), slug: document.getElementById('new-slug'),
+    templates: document.getElementById('new-templates'), cancel: document.getElementById('new-cancel'), state: document.getElementById('new-state'),
+  };
+  let templatesLoaded = false;
+  async function loadTemplates() {
+    if (templatesLoaded) return;
+    const j = await fetch('/api/templates').then((r) => r.json());
+    nf.templates.replaceChildren();
+    let first = true;
+    for (const t of j.templates ?? []) {
+      const label = document.createElement('label');
+      label.className = t.ready ? '' : 'off';
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'template';
+      radio.value = t.id;
+      radio.disabled = !t.ready;
+      if (t.ready && first) { radio.checked = true; first = false; }
+      label.append(radio, ` ${t.label}`);
+      if (t.note) {
+        const note = document.createElement('span');
+        note.className = 'tnote';
+        note.textContent = `（${t.note}）`;
+        label.append(note);
+      }
+      nf.templates.append(label);
+    }
+    templatesLoaded = true;
+  }
+  nf.open.addEventListener('click', async () => {
+    nf.state.textContent = '';
+    try { await loadTemplates(); } catch (e) { nf.state.textContent = `テンプレートが読めません: ${e.message}`; }
+    nf.form.hidden = false;
+    nf.open.hidden = true;
+    nf.title.focus();
+  });
+  nf.cancel.addEventListener('click', () => { nf.form.hidden = true; nf.open.hidden = false; });
+  nf.form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const template = nf.form.querySelector('input[name="template"]:checked')?.value;
+    nf.state.textContent = '作っています…';
+    try {
+      const res = await fetch('/api/books', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: nf.title.value, slug: nf.slug.value.trim(), template }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error ?? res.statusText);
+      // 新しい本は、話の一覧（巻物の側）から始める。話を足す・題を付けるのはそこ
+      location.href = `/b/${encodeURIComponent(j.slug)}/maki`;
+    } catch (err) {
+      nf.state.textContent = err.message;
+    }
+  });
+
   fetch('/api/books')
     .then((r) => r.json())
     .then((j) => { render(j.books ?? []); retarget(); })

@@ -77,3 +77,87 @@ main {
 #books .note {
   color: #777;
 }
+
+/* 新しい本を作る */
+#new-open {
+  margin-top: 18px;
+  font: inherit;
+  padding: 10px 14px;
+  border: 1px dashed #b5ad9a;
+  border-radius: 8px;
+  background: transparent;
+  color: #555;
+  touch-action: manipulation;
+}
+#new-form {
+  margin-top: 18px;
+  padding: 14px 16px;
+  background: #fff;
+  border: 1px solid #d8d4ca;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#new-form label {
+  display: block;
+  font-size: 13px;
+  color: #555;
+}
+#new-form input[type="text"] {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  font: inherit;
+  font-size: 16px;
+  color: #222;
+  padding: 7px 8px;
+  border: 1px solid #bbb;
+  border-radius: 6px;
+}
+#new-form fieldset {
+  margin: 0;
+  padding: 8px 12px 10px;
+  border: 1px solid #d8d4ca;
+  border-radius: 6px;
+}
+#new-form legend {
+  font-size: 13px;
+  color: #555;
+}
+#new-templates label {
+  padding: 5px 0;
+  font-size: 15px;
+  color: #222;
+}
+#new-templates label.off {
+  color: #aaa;
+}
+#new-templates .tnote {
+  font-size: 12px;
+  color: #999;
+}
+#new-form .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#new-form button {
+  font: inherit;
+  padding: 7px 14px;
+  border: 1px solid #bbb;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  touch-action: manipulation;
+}
+#new-state {
+  font-size: 13px;
+  color: #a32;
+}
+
+/* 隠した物は隠す（上の display の指定に負けないように） */
+[hidden] {
+  display: none !important;
+}

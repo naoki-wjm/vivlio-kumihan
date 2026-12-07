@@ -1,0 +1,41 @@
+{
+  "label": "縦書き（A6・文庫）",
+  "order": 1,
+  "ready": true,
+  "note": "",
+  "book": {
+    "language": "ja",
+    "source": {
+      "dir": "manuscript"
+    },
+    "episodeBreak": "page",
+    "showEpisodeTitles": true,
+    "headings": {
+      "large": 1.5,
+      "medium": 1.2,
+      "small": 1.0
+    },
+    "episodeHeading": {
+      "level": "small",
+      "indent": 0,
+      "before": 0,
+      "after": 1
+    },
+    "combineMarks": true,
+    "layout": {
+      "trim": [
+        105,
+        148
+      ],
+      "bleed": 3,
+      "fontSize": "9pt",
+      "lineHeight": "16.5pt",
+      "charsPerLine": 37,
+      "linesPerPage": 12,
+      "marginTop": 12.3,
+      "marginInner": 22.5,
+      "runningFontSize": "7pt",
+      "runningBottom": 9.5
+    }
+  }
+}

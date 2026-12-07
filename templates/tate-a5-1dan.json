@@ -1,0 +1,41 @@
+{
+  "label": "縦書き一段（A5）",
+  "order": 2,
+  "ready": true,
+  "note": "版面の数字は仮置き",
+  "book": {
+    "language": "ja",
+    "source": {
+      "dir": "manuscript"
+    },
+    "episodeBreak": "page",
+    "showEpisodeTitles": true,
+    "headings": {
+      "large": 1.5,
+      "medium": 1.2,
+      "small": 1.0
+    },
+    "episodeHeading": {
+      "level": "small",
+      "indent": 0,
+      "before": 0,
+      "after": 1
+    },
+    "combineMarks": true,
+    "layout": {
+      "trim": [
+        148,
+        210
+      ],
+      "bleed": 3,
+      "fontSize": "9pt",
+      "lineHeight": "16.5pt",
+      "charsPerLine": 52,
+      "linesPerPage": 19,
+      "marginTop": 18,
+      "marginInner": 22,
+      "runningFontSize": "7pt",
+      "runningBottom": 10
+    }
+  }
+}

@@ -1,5 +1,6 @@
 // 目録（<本の設定フォルダ>/contents.json）：書名・部の名前・話の題の「直し」を控える所。
 // 原稿のファイル名と本の設定（book.json）は書き換えない。控えが無い題は、今まで通り設定とファイル名から決まる。
+// 工房で作った本では、並び順も持つ: "order": [ { "part": "<部の id>", "episodes": [ "<原稿のファイル名>", … ] }, … ]
 // 形: { "title": "書名", "parts": { "<部の id>": "部の名前" }, "episodes": { "<原稿のファイル名（拡張子なし）>": "話の題" } }
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,12 +17,20 @@ export function readContentsAt(configDir) {
 }
 
 const partKey = (p, i) => String(p.id ?? i);
+/** 工房で作った本の、名前をまだ付けていない部・話の題 */
+export const NO_TITLE = '（無題）';
 
 /** 目録の直しを本に重ねる（設定に書いてある元の題は book.baseTitles に取っておく）。何度呼んでもよい */
 export function applyContents(book) {
-  book.baseTitles ??= { title: book.title, parts: Object.fromEntries((book.parts ?? []).map((p, i) => [partKey(p, i), p.title])) };
   const c = readContentsAt(book.configDir);
   book.contents = c;
+  if (Array.isArray(c.order)) {
+    // 工房で作った本：部の並びは目録が持つ（本の設定には部を書かない）。名前を付けるまでは「（無題）」
+    book.native = true;
+    book.parts = c.order.map((o) => ({ id: String(o.part), title: NO_TITLE }));
+    book.baseTitles = { title: book.baseTitles?.title ?? book.title, parts: Object.fromEntries(book.parts.map((p) => [p.id, NO_TITLE])) };
+  }
+  book.baseTitles ??= { title: book.title, parts: Object.fromEntries((book.parts ?? []).map((p, i) => [partKey(p, i), p.title])) };
   book.title = c.title ?? book.baseTitles.title;
   (book.parts ?? []).forEach((p, i) => {
     const k = partKey(p, i);

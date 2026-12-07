@@ -12,6 +12,7 @@ import { loadManuscripts } from '../manuscript.js';
 import { copyDirOf, ensureCopy, replaceLines, readLines, readBody as readEpisodeBody, replaceBody } from '../source.js';
 import { rubyPadClass } from '../layout.js';
 import { readContentsAt, setTitle } from '../contents.js';
+import { listTemplates, createBook, addEpisode, addPart } from '../newbook.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, 'public');
@@ -133,6 +134,8 @@ function openBook(book, { browserLines }) {
       slug: book.slug,
       title: book.title,
       baseTitle: book.baseTitles.title,
+      // 工房で作った本（話と部を足せる）
+      native: !!book.native,
       combineMarks: !!book.combineMarks,
       layout: {
         charsPerLine: g.layout.charsPerLine,
@@ -210,6 +213,25 @@ function openBook(book, { browserLines }) {
       g = generate(book, { source: 'copy', browserLines });
       console.log(`保存 ${book.slug} ${ep.id} 本文まるごと（${sec(now() - t0)}s）`);
       return sendJson(res, 200, { ok: true, body: r.body });
+    }
+    // 話・部を足す（工房で作った本だけ）。空の原稿を一つ作り、目録の並びの終わりに入れる
+    if (req.method === 'POST' && (p === '/api/episodes' || p === '/api/parts')) {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      let name;
+      try {
+        if (p === '/api/parts') {
+          const partId = addPart(book);
+          name = book.contents.order.find((o) => String(o.part) === partId).episodes[0];
+        } else {
+          name = addEpisode(book, body.part);
+        }
+      } catch (e) {
+        return sendJson(res, 400, { error: String(e.message ?? e) });
+      }
+      g = generate(book, { source: 'copy', browserLines });
+      const ep = g.parts.flatMap((x) => x.episodes).find((x) => x.name === name);
+      console.log('足した ' + book.slug + ' ' + (p === '/api/parts' ? '部と話 ' : '話 ') + name);
+      return sendJson(res, 200, { ok: true, ep: ep?.id ?? null, book: bookInfo() });
     }
     // 題を直す（書名・部の名前・話の題）。原稿にも本の設定にも書かず、目録（contents.json）に控える。空の題は元へ戻す
     if (req.method === 'POST' && p === '/api/title') {
@@ -292,6 +314,19 @@ export async function startStudio(shelfDir, { port = 13300, host = '127.0.0.1', 
       const p = url.pathname;
       if (req.method === 'GET' && (p === '/' || p === '/index.html')) return sendFile(res, path.join(PUBLIC, 'top.html'));
       if (req.method === 'GET' && p === '/api/books') return sendJson(res, 200, { books: listBooks(shelf) });
+      // 新しい本：テンプレートの一覧と、本棚に本のフォルダを作る口
+      if (req.method === 'GET' && p === '/api/templates') {
+        return sendJson(res, 200, { templates: listTemplates().map((t) => ({ id: t.id, label: t.label, ready: !!t.ready, note: t.note ?? '' })) });
+      }
+      if (req.method === 'POST' && p === '/api/books') {
+        try {
+          const slug = createBook(shelf, JSON.parse((await readBody(req)) || '{}'));
+          console.log('新しい本: ' + slug);
+          return sendJson(res, 200, { ok: true, slug });
+        } catch (e) {
+          return sendJson(res, 400, { error: String(e.message ?? e) });
+        }
+      }
       if (req.method === 'GET' && p === '/favicon.ico') return res.writeHead(204).end();
       if (req.method === 'GET' && p.startsWith('/static/')) return sendFile(res, safeJoin(PUBLIC, p.slice('/static/'.length)));
       // 折り返しの計算（巻物がブラウザで読む。純粋な計算だけのファイル）

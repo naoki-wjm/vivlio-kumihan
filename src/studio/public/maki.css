@@ -308,3 +308,13 @@ a.button {
   color: #666;
   margin: 16px 0 6px;
 }
+
+/* 話・部を足すボタン（工房で作った本の一覧） */
+#list button.add {
+  border-style: dashed;
+  color: #666;
+  background: transparent;
+}
+#list button.add-part {
+  margin-top: 20px;
+}

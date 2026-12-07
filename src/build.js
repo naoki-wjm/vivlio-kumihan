@@ -21,6 +21,8 @@ export function loadBook(arg) {
   book.configDir = path.dirname(file);
   book.slug = book.slug ?? path.basename(book.configDir);
   book.language ??= 'ja';
+  // 原稿の場所は、本の設定フォルダからの道筋でも書ける（工房で作った本は "manuscript"）
+  if (book.source?.dir) book.source.dir = path.resolve(book.configDir, book.source.dir);
   // 書名・部の名前の直し（目録 contents.json）を重ねる。話の題の直しは原稿を読む時に重ねる
   return applyContents(book);
 }
@@ -125,11 +127,12 @@ export function generate(book, opts = {}) {
     for (const e of eps) w(hrefOf.single(e.ep), partBodyHtml(book, p, [e]));
     // 自前の折り返し：行と頁を道具が決めた本文。紙と見開きの画面だけが使う（電子は今まで通りの段落）
     if (own) {
+      // 編の本文は、奇数頁の章扉の次（偶数頁）から始まる。改丁・改見開きの白頁は、それを前提に道具が数える
       const plan = planPart(book, layout, p);
       w(hrefOf.fixed(p), fixedPartBodyHtml(book, p, plan));
       (plans ??= {})[p.id] = planSummary(plan);
-      // 一話だけを組む時（--only 話id）は、その話だけの版も
-      for (const e of eps) if (e.ep.id === opts.only) w(hrefOf.singleFixed(e.ep), fixedPartBodyHtml(book, p, planPart(book, layout, { ...p, episodes: [e.ep] }, { partHeading: false })));
+      // 一話だけを組む時（--only 話id）は、その話だけの版も（1 頁目＝奇数頁から始まる）
+      for (const e of eps) if (e.ep.id === opts.only) w(hrefOf.singleFixed(e.ep), fixedPartBodyHtml(book, p, planPart(book, layout, { ...p, episodes: [e.ep] }, { partHeading: false, firstPageOdd: true })));
     }
   }
   if (plans) writeIfChanged(path.join(outDir, 'lines-plan.json'), JSON.stringify(plans));

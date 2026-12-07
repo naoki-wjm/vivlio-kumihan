@@ -596,8 +596,34 @@
         b.addEventListener('click', () => openEpisode(ep.id));
         frag.append(b);
       });
+      // 工房で作った本：部の終わりに話を足せる（足したら、その話を開く）
+      if (state.book.native) frag.append(addButton('＋ 話を足す', 'episodes', { part: part.id }));
     }
+    if (state.book.native) frag.append(addButton('＋ 部を足す', 'parts', {}, 'add-part'));
     ui.listBody.replaceChildren(frag);
+  }
+
+  /** 話・部を足すボタン。足した後の本の中身を受け取り、足した話を開く */
+  function addButton(label, what, body, cls = '') {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `add ${cls}`;
+    b.textContent = label;
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        const res = await fetch(`${BASE}/api/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const j = await res.json();
+        if (!res.ok) throw new Error(j.error ?? res.statusText);
+        state.book = j.book;
+        if (j.ep) await openEpisode(j.ep);
+        else await showList();
+      } catch (e) {
+        ui.saveState.textContent = `足せません: ${e.message}`;
+        b.disabled = false;
+      }
+    });
+    return b;
   }
 
   // ---- ルビ ----

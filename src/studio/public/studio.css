@@ -230,3 +230,16 @@ body.low #editor {
 [data-kh-title].kh-sel {
   background: rgba(255, 214, 0, 0.35);
 }
+
+/* 帯の書名（押すと直せる） */
+#book-title {
+  max-width: 16em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* スマホの形では帯が混むので出さない（書名と部の名前は巻物の一覧で直す） */
+body.narrow #book-title, body.low #book-title,
+body.narrow #part-name, body.low #part-name {
+  display: none;
+}

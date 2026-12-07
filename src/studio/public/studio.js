@@ -565,14 +565,24 @@
     return null;
   }
 
+  function showBookTitle() {
+    $('book-title').textContent = state.book.title;
+    document.title = `ビブリオ組版 ― ${state.book.title}`;
+  }
+  // 帯の書名と「部の名前」：紙面に題の出ない本でも、ここから直せる
+  $('book-title').addEventListener('click', () => { if (state.ready && !state.busy) openTitle(null, 'book:'); });
+  $('part-name').addEventListener('click', () => {
+    const p = state.book?.parts[state.partIndex];
+    if (state.ready && !state.busy && p?.canRename) openTitle(null, 'part:' + p.id);
+  });
+
   // ---- 見出しを開く：紙面の題（話の題・部の名前）を押すと、同じ欄で題を直す。原稿ではなく本の目録に控える ----
-  function openTitle(el) {
-    const ref = el.getAttribute('data-kh-title');
+  function openTitle(el, ref = el.getAttribute('data-kh-title')) {
     const [kind, id] = [ref.slice(0, ref.indexOf(':')), ref.slice(ref.indexOf(':') + 1)];
     const t = titleOf(kind, id);
     if (!t) return;
     state.sel = { ref, kind, id, ep: kind === 'episode' ? id : null, start: -1, end: -1, opened: t.title, saved: t.title, base: t.baseTitle };
-    ui.head.textContent = `${kind === 'part' ? '部の名前' : '話の題'}（空にすると元の題「${t.baseTitle}」へ戻ります）`;
+    ui.head.textContent = `${{ book: '書名', part: '部の名前' }[kind] ?? '話の題'}（空にすると元の題「${t.baseTitle}」へ戻ります）`;
     ui.editor.disabled = false;
     ui.editor.value = t.title;
     ui.revert.disabled = false;
@@ -583,7 +593,7 @@
     state.baseline = structuredClone(state.stats);
     showNumbers();
     if (state.mode === 'low') {
-      const side = el.closest('[data-vivliostyle-page-container]')?.getAttribute('data-vivliostyle-page-side');
+      const side = el?.closest('[data-vivliostyle-page-container]')?.getAttribute('data-vivliostyle-page-side');
       document.body.classList.remove('panel-left', 'panel-right');
       document.body.classList.add('panel-open', side === 'left' ? 'panel-right' : 'panel-left');
     }
@@ -603,6 +613,7 @@
     const t = titleOf(s.kind, s.id);
     t.title = j.title;
     if (s.kind === 'part') ui.part.options[state.book.parts.indexOf(t)].textContent = j.title;
+    if (s.kind === 'book') showBookTitle();
     // 空にして元へ戻した時は、欄にも元の題を出す（打っている最中でなければ）
     if (j.title !== text.replace(/[\r\n]+/g, '').trim() && ui.editor.value === text) { ui.editor.value = j.title; text = j.title; }
     s.saved = text;
@@ -743,7 +754,8 @@
     if (state.book.error) throw new Error(state.book.error);
     applyLayout();
     VIEW_OPTS.zoom = fitZoom();
-    document.title = `ビブリオ組版 ― ${state.book.title}`;
+    showBookTitle();
+    $('part-name').hidden = !state.book.parts.some((p) => p.canRename);
     state.book.parts.forEach((p, i) => ui.part.append(new Option(p.title, String(i))));
     ui.status.textContent = '頁数を数えています…';
     const firstShown = { at: null };

@@ -133,8 +133,8 @@ export function generate(book, opts = {}) {
   if (plans) writeIfChanged(path.join(outDir, 'lines-plan.json'), JSON.stringify(plans));
   w('../print-layout.css', printCss(layout, parts, book));
   w('../epub-layout.css', epubCss(layout, book));
-  // 画面（studio）用: 絵の場所をサーバーの道筋で書いた版
-  w('../studio-layout.css', printCss(layout, parts.map((p) => ({ ...p, coverHref: p.coverSrc ? `/book/${p.coverSrc}` : null })), book));
+  // 画面（studio）用: 絵の場所をサーバーの道筋（/b/<本のフォルダ名>/book/…）で書いた版
+  w('../studio-layout.css', printCss(layout, parts.map((p) => ({ ...p, coverHref: p.coverSrc ? `/b/${encodeURIComponent(book.slug)}/book/${p.coverSrc}` : null })), book));
   w('../studio-webkit.css', screenWebkitCss());
   // 今回作らなかった HTML（話の削除・改名の名残）を html/ から消す
   for (const f of fs.readdirSync(htmlDir)) {

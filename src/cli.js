@@ -4,6 +4,7 @@
 //                   [--source auto|copy|original] [--html-only] [--inspect] [--studio [--port 13300]]
 //                   [--browser-lines]（折り返しを今まで通りブラウザに任せる。縦書きの本は、付けなければ道具が行と頁を決める）
 // 例: node src/cli.js books-local/mybook --only 01-03
+//     node src/cli.js --studio            （books-local の本を並べたトップが開く。本の設定フォルダを渡しても、その親の本棚を出す）
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, now, sec, loadBook, findBrowser, generate, writeConfig, runVivliostyle, lineModeText } from './build.js';
@@ -54,17 +55,22 @@ function printSummary(g) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  if (opts.help || !opts.book) {
+  if (opts.help || (!opts.book && !opts.studio)) {
     console.log(USAGE);
     process.exit(opts.help ? 0 : 1);
   }
-  const book = loadBook(opts.book);
 
   if (opts.studio) {
+    // 画面は本棚（本の設定フォルダが並ぶ所）を丸ごと出す。本の設定フォルダを渡された時は、その親が本棚。何も渡されなければ books-local
+    const given = opts.book ? path.resolve(opts.book) : path.join(ROOT, 'books-local');
+    const isBook = /\.json$/i.test(given) || fs.existsSync(path.join(given, 'book.json'));
+    const shelf = isBook ? path.dirname(/\.json$/i.test(given) ? path.dirname(given) : given) : given;
+    if (!fs.existsSync(shelf) || !fs.statSync(shelf).isDirectory()) throw new Error(`本棚のフォルダがありません: ${shelf}`);
     const { startStudio } = await import('./studio/server.js');
-    await startStudio(book, { port: opts.port, browserLines: !!opts.browserLines });
+    await startStudio(shelf, { port: opts.port, browserLines: !!opts.browserLines });
     return;
   }
+  const book = loadBook(opts.book);
 
   const g = generate(book, opts);
   printSummary(g);

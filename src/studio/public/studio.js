@@ -4,6 +4,8 @@
   'use strict';
   const V = window.Vivliostyle;
   const $ = (id) => document.getElementById(id);
+  // 本の住所の頭（/b/<本のフォルダ名>）。この本の原稿・紙面・数字は、みなこの下にある
+  const BASE = (location.pathname.match(/^\/b\/[^/]+/) ?? [''])[0];
   const ui = {
     part: $('part'), prev: $('prev'), next: $('next'), pageinfo: $('pageinfo'), status: $('status'), delay: $('delay'),
     head: $('para-head'), editor: $('editor'), revert: $('revert'), saveState: $('save-state'), toMaki: $('to-maki'), panelClose: $('panel-close'), warn: $('warn'),
@@ -127,7 +129,7 @@
         }
       };
       viewer.addListener('readystatechange', onState);
-      const styles = IS_WEBKIT ? [...state.book.styles, '/gen/studio-webkit.css'] : state.book.styles;
+      const styles = IS_WEBKIT ? [...state.book.styles, `${BASE}/gen/studio-webkit.css`] : state.book.styles;
       viewer.loadDocument(docs, { authorStyleSheet: styles.map((url) => ({ url: location.origin + url })) }, VIEW_OPTS);
     });
   }
@@ -507,7 +509,7 @@
       return;
     }
     const episodes = Object.fromEntries([...eps].map(([id, e]) => [id, { page: e.first.page, line: e.first.line, textLines: e.lines.size }]));
-    await fetch('/api/starts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ episodes }) });
+    await fetch(`${BASE}/api/starts`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ episodes }) });
   }
 
   function recomputeStarts() {
@@ -522,7 +524,7 @@
   // ---- 段落を開く・保存する ----
   async function openPara(el) {
     const { ep, line } = srcKey(el);
-    const r = await fetch(`/api/para?ep=${encodeURIComponent(ep)}&start=${line}&end=${line}`).then((x) => x.json());
+    const r = await fetch(`${BASE}/api/para?ep=${encodeURIComponent(ep)}&start=${line}&end=${line}`).then((x) => x.json());
     state.sel = { ep, start: line, end: line, opened: r.text, saved: r.text, title: r.title };
     ui.head.textContent = `${r.title}（原稿 ${line + 1} 行目）`;
     ui.editor.disabled = false;
@@ -530,7 +532,7 @@
     ui.revert.disabled = false;
     ui.saveState.textContent = '';
     ui.toMaki.hidden = false;
-    ui.toMaki.href = `/maki#ep=${encodeURIComponent(ep)}&line=${line}`;
+    ui.toMaki.href = `${BASE}/maki#ep=${encodeURIComponent(ep)}&line=${line}`;
     highlight();
     state.stats = measure();
     state.baseline = structuredClone(state.stats);
@@ -564,7 +566,7 @@
     const t0 = performance.now();
     ui.saveState.textContent = '保存して組み直し中…';
     try {
-      const res = await fetch('/api/para', {
+      const res = await fetch(`${BASE}/api/para`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ep: state.sel.ep, start: state.sel.start, end: state.sel.end, expected: state.sel.saved, text }),
@@ -612,6 +614,14 @@
     clearTimeout(state.timer);
     await save();
     location.href = ui.toMaki.href;
+  });
+  // トップ（本の一覧）へ戻る前にも、打ちかけの段落を保存しておく
+  $('to-top').addEventListener('click', async (e) => {
+    if (!state.sel || ui.editor.value === state.sel.saved) return;
+    e.preventDefault();
+    clearTimeout(state.timer);
+    await save();
+    location.href = '/';
   });
   ui.prev.addEventListener('click', () => viewer.navigateToPage('previous'));
   ui.next.addEventListener('click', () => viewer.navigateToPage('next'));
@@ -665,7 +675,8 @@
   // ---- 起動：前付けと各編を一度ずつ組んで頁数を知り、開始頁を決める ----
   async function boot() {
     const t0 = performance.now();
-    state.book = await fetch('/api/book').then((r) => r.json());
+    state.book = await fetch(`${BASE}/api/book`).then((r) => r.json());
+    if (state.book.error) throw new Error(state.book.error);
     applyLayout();
     VIEW_OPTS.zoom = fitZoom();
     document.title = `ビブリオ組版 ― ${state.book.title}`;

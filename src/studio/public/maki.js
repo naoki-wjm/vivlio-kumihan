@@ -4,6 +4,8 @@
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
+  // 本の住所の頭（/b/<本のフォルダ名>）
+  const BASE = (location.pathname.match(/^\/b\/[^/]+/) ?? [''])[0];
   const ui = {
     list: $('list'), listBody: $('list-body'), scroll: $('scroll'), sheet: $('sheet'), paper: $('paper'), marks: $('marks'),
     title: $('ep-title'), saveState: $('save-state'), pos: $('pos'), total: $('total'),
@@ -360,7 +362,7 @@
     state.busy = true;
     ui.saveState.textContent = '保存中…';
     try {
-      const res = await fetch('/api/episode', {
+      const res = await fetch(`${BASE}/api/episode`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ep: state.ep.id, expected: state.saved, text }),
@@ -421,7 +423,7 @@
 
   async function openEpisode(id, line = null) {
     if (state.ep) await save();
-    const r = await fetch(`/api/episode?ep=${encodeURIComponent(id)}`).then((x) => x.json());
+    const r = await fetch(`${BASE}/api/episode?ep=${encodeURIComponent(id)}`).then((x) => x.json());
     state.ep = { id: r.ep, title: r.title, measured: r.measured };
     state.bodyLine = r.bodyLine;
     state.saved = r.body;
@@ -476,7 +478,7 @@
       p = [...ui.paper.children].find((x) => x.getBoundingClientRect().left < box.right) ?? null;
     }
     const line = p ? sourceLineOf(p) : null;
-    location.href = `/#ep=${encodeURIComponent(state.ep.id)}${line != null ? `&line=${line}` : ''}`;
+    location.href = `${BASE}/#ep=${encodeURIComponent(state.ep.id)}${line != null ? `&line=${line}` : ''}`;
   }
 
   async function showList() {
@@ -875,12 +877,19 @@
     if (rect.left < box.left) ui.scroll.scrollLeft -= box.left - rect.left + state.pitch;
     else if (rect.right > box.right) ui.scroll.scrollLeft += rect.right - box.right + state.pitch;
   }
+  // トップ（本の一覧）へ戻る前に、打ちかけを保存しておく
+  $('to-top').addEventListener('click', async (e) => {
+    e.preventDefault();
+    if (state.ep) await save();
+    location.href = '/';
+  });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); });
   addEventListener('pagehide', () => save());
 
   async function boot() {
     try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch { /* 無い時はそのまま */ }
-    state.book = await fetch('/api/book').then((r) => r.json());
+    state.book = await fetch(`${BASE}/api/book`).then((r) => r.json());
+    if (state.book.error) throw new Error(state.book.error);
     // 住所 #ep=<話id>&line=<原稿の行>（見開きの「巻物で開く」から）
     const q = new URLSearchParams(location.hash.slice(1));
     const line = q.has('line') ? Number(q.get('line')) : null;

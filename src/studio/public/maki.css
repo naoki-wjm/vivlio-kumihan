@@ -249,3 +249,15 @@ button {
 ::highlight(kh-ruby) {
   background-color: rgba(255, 196, 0, 0.55);
 }
+
+/* 上の帯の「トップ」（本の一覧へ戻る）。ボタンと同じ見た目の道しるべ */
+a.button {
+  font: inherit;
+  padding: 6px 10px;
+  border: 1px solid #bbb;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  text-decoration: none;
+  touch-action: manipulation;
+}

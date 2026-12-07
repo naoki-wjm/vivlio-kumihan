@@ -1,11 +1,13 @@
 // 組版の画面（studio）のサーバー。127.0.0.1 だけで待ち受ける。
-// 画面は Vivliostyle の CoreViewer をそのまま置き、一編ずつ組む。段落を直すと原稿の「写し」に書き、HTML を作り直す。
+// トップ（/）は本の一覧。本を選ぶと、その本の見開き（/b/<本>/）か巻物（/b/<本>/maki）が開く。
+// 見開きは Vivliostyle の CoreViewer をそのまま置き、一編ずつ組む。段落を直すと原稿の「写し」に書き、HTML を作り直す。
+// 本は、初めて開いた時に写しを用意して HTML を作る（開いていない本には何もしない）。
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { ROOT, now, sec, generate, hrefFor, lineModeText } from '../build.js';
+import { ROOT, now, sec, loadBook, generate, hrefFor, lineModeText } from '../build.js';
 import { loadManuscripts } from '../manuscript.js';
 import { copyDirOf, ensureCopy, replaceLines, readLines, readBody as readEpisodeBody, replaceBody } from '../source.js';
 import { rubyPadClass } from '../layout.js';
@@ -76,21 +78,42 @@ function coreBundle() {
   return `(function(){var module={exports:{}};var exports=module.exports;\n${code}\n;window.Vivliostyle=module.exports;})();\n`;
 }
 
-export async function startStudio(book, { port = 13300, host = '127.0.0.1', browserLines = false } = {}) {
+/** 本の住所の頭（/b/<本のフォルダ名>）。src/build.js が章扉の絵の住所を書く時も同じ形 */
+export const bookBase = (slug) => `/b/${encodeURIComponent(slug)}`;
+
+/** 本棚（本の設定フォルダが並ぶ所）にある本。book.json のある直下のフォルダだけ。中身は開かない（題を読むだけ） */
+function listBooks(shelfDir) {
+  const out = [];
+  for (const d of fs.readdirSync(shelfDir, { withFileTypes: true })) {
+    if (!d.isDirectory()) continue;
+    const file = path.join(shelfDir, d.name, 'book.json');
+    if (!fs.existsSync(file)) continue;
+    try {
+      const b = JSON.parse(fs.readFileSync(file, 'utf8'));
+      out.push({ slug: d.name, title: b.title ?? d.name });
+    } catch (e) {
+      out.push({ slug: d.name, title: d.name, error: `本の設定が読めません: ${e.message}` });
+    }
+  }
+  return out.sort((a, b) => a.title.localeCompare(b.title, 'ja'));
+}
+
+/** 一冊ぶんの持ち物と受け答え。初めて開いた時に、写しを用意して HTML を作る */
+function openBook(book, { browserLines }) {
+  const base = bookBase(book.slug);
   // 1. 写しを用意する（元の原稿フォルダは読むだけ）
   const original = loadManuscripts(book, () => {}, book.source.dir);
   const files = original.parts.flatMap((p) => p.episodes);
   const report = ensureCopy(book, files);
   const copyDir = copyDirOf(book);
   const count = (s) => report.filter((r) => r.status === s).length;
-  console.log(`原稿の写し: ${copyDir}`);
+  console.log(`「${book.title}」を開きます。原稿の写し: ${copyDir}`);
   console.log(`  新しく写した ${count('copied')} / そのまま使う ${count('kept')} / 元の側が写した後に変わった ${count('original-changed')} / 元に無い ${count('original-missing')}`);
   for (const r of report.filter((x) => x.status === 'original-changed')) console.log(`  注意: 元の原稿が写した後に変わっています（写しはそのまま）: ${r.name}`);
 
   // 2. 写しから HTML を作る
   let g = generate(book, { source: 'copy', browserLines });
-  console.log(`HTML 生成: ${sec(g.genMs)}s`);
-  console.log(lineModeText(g.lineMode));
+  console.log(`  HTML 生成: ${sec(g.genMs)}s／${lineModeText(g.lineMode)}`);
 
   const epById = () => new Map(g.parts.flatMap((p) => p.episodes).map((ep) => [ep.id, ep]));
   const assertInCopy = (file) => {
@@ -98,7 +121,6 @@ export async function startStudio(book, { port = 13300, host = '127.0.0.1', brow
     if (!p.startsWith(copyDir + path.sep)) throw new Error(`写しの外には書きません: ${p}`);
     return p;
   };
-  const bundle = coreBundle();
   // 見開きの画面が数えた、各話の始まり（頁・行）と本文の行数。巻物の目安の線に使う（出力フォルダに置く）
   const startsFile = () => path.join(g.outDir, 'episode-starts.json');
   const readStarts = () => { try { return JSON.parse(fs.readFileSync(startsFile(), 'utf8')); } catch { return {}; } };
@@ -106,6 +128,7 @@ export async function startStudio(book, { port = 13300, host = '127.0.0.1', brow
   const bookInfo = () => {
     const h = hrefFor(g.parts);
     return {
+      slug: book.slug,
       title: book.title,
       combineMarks: !!book.combineMarks,
       layout: {
@@ -123,25 +146,119 @@ export async function startStudio(book, { port = 13300, host = '127.0.0.1', brow
       // 折り返し（'own' 道具が決める／'browser' ブラウザ任せ）。巻物も同じ方で折る
       lines: g.lineMode.mode,
       // 自前の折り返しは、行と頁を道具が決めた本文と、並べるだけの CSS
-      styles: ['/themes/common.css', '/themes/print.css', '/gen/studio-layout.css', ...(g.ownLines ? ['/themes/fixed-lines.css'] : [])],
-      front: ['/book/front-title.html', '/book/front-toc.html'],
+      styles: ['/themes/common.css', '/themes/print.css', `${base}/gen/studio-layout.css`, ...(g.ownLines ? ['/themes/fixed-lines.css'] : [])],
+      front: [`${base}/book/front-title.html`, `${base}/book/front-toc.html`],
       parts: g.parts.map((p) => ({
         id: p.id,
         title: p.title,
-        cover: `/book/${h.part(p)}`,
-        body: `/book/${g.ownLines ? h.fixed(p) : h.body(p)}`,
+        cover: `${base}/book/${h.part(p)}`,
+        body: `${base}/book/${g.ownLines ? h.fixed(p) : h.body(p)}`,
         episodes: p.episodes.map((ep) => ({ id: ep.id, title: ep.title })),
       })),
       source: { kind: g.source.kind, changedOriginals: report.filter((r) => r.status === 'original-changed').map((r) => r.name) },
     };
   };
 
+  /** 本の住所の頭（/b/<本>）より後ろの道筋 p を受ける。受けなければ false */
+  async function handle(req, res, url, p) {
+    if (req.method === 'GET' && (p === '/' || p === '/index.html')) return sendFile(res, path.join(PUBLIC, 'index.html'));
+    if (req.method === 'GET' && (p === '/maki' || p === '/maki/')) return sendFile(res, path.join(PUBLIC, 'maki.html'));
+    if (req.method === 'GET' && p.startsWith('/book/')) {
+      const file = safeJoin(g.htmlDir, p.slice('/book/'.length));
+      return /\.x?html$/i.test(p) ? sendBookHtml(res, file) : sendFile(res, file);
+    }
+    if (req.method === 'GET' && p === '/gen/studio-webkit.css') return sendFile(res, path.join(g.outDir, 'studio-webkit.css'));
+    if (req.method === 'GET' && p === '/gen/studio-layout.css') return sendFile(res, path.join(g.outDir, 'studio-layout.css'));
+    if (req.method === 'GET' && p === '/api/book') return sendJson(res, 200, bookInfo());
+
+    if (req.method === 'GET' && p === '/api/para') {
+      const ep = epById().get(url.searchParams.get('ep'));
+      if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
+      const start = Number(url.searchParams.get('start'));
+      const end = Number(url.searchParams.get('end') ?? start);
+      return sendJson(res, 200, { ep: ep.id, title: ep.title, start, end, text: readLines(ep.path, start, end) });
+    }
+
+    // 一話まるごと（巻物の画面）
+    if (req.method === 'GET' && p === '/api/episode') {
+      const id = url.searchParams.get('ep');
+      const ep = epById().get(id);
+      if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
+      const part = g.parts.find((x) => x.episodes.includes(ep));
+      const { body, bodyLine } = readEpisodeBody(ep.path);
+      return sendJson(res, 200, { ep: ep.id, title: ep.title, partTitle: part?.title ?? '', body, bodyLine, measured: readStarts()[ep.id] ?? null });
+    }
+    if (req.method === 'POST' && p === '/api/episode') {
+      const body = JSON.parse(await readBody(req));
+      const ep = epById().get(body.ep);
+      if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
+      const file = assertInCopy(ep.path);
+      const t0 = now();
+      let r;
+      try {
+        r = replaceBody(file, String(body.expected), String(body.text));
+      } catch (e) {
+        if (e.code === 'CONFLICT') return sendJson(res, 409, { error: e.message });
+        throw e;
+      }
+      g = generate(book, { source: 'copy', browserLines });
+      console.log(`保存 ${book.slug} ${ep.id} 本文まるごと（${sec(now() - t0)}s）`);
+      return sendJson(res, 200, { ok: true, body: r.body });
+    }
+    if (req.method === 'POST' && p === '/api/starts') {
+      const body = JSON.parse(await readBody(req));
+      const all = { ...readStarts(), ...(body.episodes ?? {}) };
+      fs.writeFileSync(startsFile(), JSON.stringify(all, null, 1));
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === 'POST' && p === '/api/para') {
+      const body = JSON.parse(await readBody(req));
+      const ep = epById().get(body.ep);
+      if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
+      const file = assertInCopy(ep.path);
+      const t0 = now();
+      let range;
+      try {
+        range = replaceLines(file, Number(body.start), Number(body.end), body.expected, String(body.text));
+      } catch (e) {
+        if (e.code === 'CONFLICT') return sendJson(res, 409, { error: e.message, current: e.current });
+        throw e;
+      }
+      const t1 = now();
+      g = generate(book, { source: 'copy', browserLines });
+      const t2 = now();
+      console.log(`保存 ${book.slug} ${ep.id} 行 ${range.start}-${range.end}（書き込み ${sec(t1 - t0)}s / HTML ${sec(t2 - t1)}s）`);
+      return sendJson(res, 200, { ok: true, ...range, writeMs: t1 - t0, genMs: t2 - t1 });
+    }
+    return false;
+  }
+
+  return { handle };
+}
+
+/**
+ * @param {string} shelfDir 本棚（本の設定フォルダが並ぶ所。例: books-local）
+ */
+export async function startStudio(shelfDir, { port = 13300, host = '127.0.0.1', browserLines = false } = {}) {
+  const shelf = path.resolve(shelfDir);
+  const bundle = coreBundle();
+  const opened = new Map(); // 本のフォルダ名 → 開いた本
+  const bookOf = (slug) => {
+    if (opened.has(slug)) return opened.get(slug);
+    // 本棚にある本だけ（住所の字をそのままフォルダの道筋にしない）
+    if (!listBooks(shelf).some((b) => b.slug === slug && !b.error)) return null;
+    const ctx = openBook(loadBook(path.join(shelf, slug)), { browserLines });
+    opened.set(slug, ctx);
+    return ctx;
+  };
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, `http://${host}`);
       const p = url.pathname;
-      if (req.method === 'GET' && (p === '/' || p === '/index.html')) return sendFile(res, path.join(PUBLIC, 'index.html'));
-      if (req.method === 'GET' && (p === '/maki' || p === '/maki/')) return sendFile(res, path.join(PUBLIC, 'maki.html'));
+      if (req.method === 'GET' && (p === '/' || p === '/index.html')) return sendFile(res, path.join(PUBLIC, 'top.html'));
+      if (req.method === 'GET' && p === '/api/books') return sendJson(res, 200, { books: listBooks(shelf) });
       if (req.method === 'GET' && p === '/favicon.ico') return res.writeHead(204).end();
       if (req.method === 'GET' && p.startsWith('/static/')) return sendFile(res, safeJoin(PUBLIC, p.slice('/static/'.length)));
       // 折り返しの計算（巻物がブラウザで読む。純粋な計算だけのファイル）
@@ -150,75 +267,33 @@ export async function startStudio(book, { port = 13300, host = '127.0.0.1', brow
         res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'max-age=3600' });
         return res.end(bundle);
       }
-      if (req.method === 'GET' && p.startsWith('/book/')) {
-        const file = safeJoin(g.htmlDir, p.slice('/book/'.length));
-        return /\.x?html$/i.test(p) ? sendBookHtml(res, file) : sendFile(res, file);
-      }
-      if (req.method === 'GET' && p === '/gen/studio-webkit.css') return sendFile(res, path.join(g.outDir, 'studio-webkit.css'));
       if (req.method === 'GET' && p.startsWith('/themes/')) return sendFile(res, safeJoin(path.join(ROOT, 'themes'), p.slice('/themes/'.length)));
-      if (req.method === 'GET' && p === '/gen/studio-layout.css') return sendFile(res, path.join(g.outDir, 'studio-layout.css'));
-      if (req.method === 'GET' && p === '/api/book') return sendJson(res, 200, bookInfo());
 
-      if (req.method === 'GET' && p === '/api/para') {
-        const ep = epById().get(url.searchParams.get('ep'));
-        if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
-        const start = Number(url.searchParams.get('start'));
-        const end = Number(url.searchParams.get('end') ?? start);
-        return sendJson(res, 200, { ep: ep.id, title: ep.title, start, end, text: readLines(ep.path, start, end) });
-      }
-
-      // 一話まるごと（巻物の画面）
-      if (req.method === 'GET' && p === '/api/episode') {
-        const id = url.searchParams.get('ep');
-        const ep = epById().get(id);
-        if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
-        const part = g.parts.find((x) => x.episodes.includes(ep));
-        const { body, bodyLine } = readEpisodeBody(ep.path);
-        return sendJson(res, 200, { ep: ep.id, title: ep.title, partTitle: part?.title ?? '', body, bodyLine, measured: readStarts()[ep.id] ?? null });
-      }
-      if (req.method === 'POST' && p === '/api/episode') {
-        const body = JSON.parse(await readBody(req));
-        const ep = epById().get(body.ep);
-        if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
-        const file = assertInCopy(ep.path);
-        const t0 = now();
-        let r;
+      // 本ごとの住所: /b/<本のフォルダ名>/…
+      const m = p.match(/^\/b\/([^/]+)(\/.*)?$/);
+      if (m) {
+        const slug = decodeURIComponent(m[1]);
+        // 頭だけの住所（/b/<本>）は、相対の道筋が狂わないよう / を付けた方へ送る
+        if (m[2] == null) { res.writeHead(302, { Location: `${bookBase(slug)}/${url.search}` }); return res.end(); }
+        let ctx;
         try {
-          r = replaceBody(file, String(body.expected), String(body.text));
+          ctx = bookOf(slug);
         } catch (e) {
-          if (e.code === 'CONFLICT') return sendJson(res, 409, { error: e.message });
-          throw e;
+          // 本が開けない（設定の数字が判型に入らない等）。画面には理由を出し、サーバーは止めない
+          console.error(`「${slug}」が開けません: ${e.message}`);
+          if (m[2].startsWith('/api/')) return sendJson(res, 500, { error: String(e.message ?? e) });
+          if (req.method === 'GET' && (m[2] === '/' || m[2] === '/maki')) return sendFile(res, path.join(PUBLIC, m[2] === '/' ? 'index.html' : 'maki.html'));
+          return res.writeHead(500).end('book error');
         }
-        g = generate(book, { source: 'copy', browserLines });
-        console.log(`保存 ${ep.id} 本文まるごと（${sec(now() - t0)}s）`);
-        return sendJson(res, 200, { ok: true, body: r.body });
-      }
-      if (req.method === 'POST' && p === '/api/starts') {
-        const body = JSON.parse(await readBody(req));
-        const all = { ...readStarts(), ...(body.episodes ?? {}) };
-        fs.writeFileSync(startsFile(), JSON.stringify(all, null, 1));
-        return sendJson(res, 200, { ok: true });
-      }
-
-      if (req.method === 'POST' && p === '/api/para') {
-        const body = JSON.parse(await readBody(req));
-        const ep = epById().get(body.ep);
-        if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
-        const file = assertInCopy(ep.path);
-        const t0 = now();
-        let range;
-        try {
-          range = replaceLines(file, Number(body.start), Number(body.end), body.expected, String(body.text));
-        } catch (e) {
-          if (e.code === 'CONFLICT') return sendJson(res, 409, { error: e.message, current: e.current });
-          throw e;
+        if (!ctx) {
+          if (m[2].startsWith('/api/')) return sendJson(res, 404, { error: `本が見つかりません: ${slug}` });
+          res.writeHead(302, { Location: '/' });
+          return res.end();
         }
-        const t1 = now();
-        g = generate(book, { source: 'copy', browserLines });
-        const t2 = now();
-        console.log(`保存 ${ep.id} 行 ${range.start}-${range.end}（書き込み ${sec(t1 - t0)}s / HTML ${sec(t2 - t1)}s）`);
-        return sendJson(res, 200, { ok: true, ...range, writeMs: t1 - t0, genMs: t2 - t1 });
+        if ((await ctx.handle(req, res, url, m[2])) !== false) return undefined;
       }
+      // 昔の住所（本を一冊だけ出していた頃の /maki）はトップへ
+      if (req.method === 'GET' && (p === '/maki' || p === '/maki/')) { res.writeHead(302, { Location: '/' }); return res.end(); }
       res.writeHead(404).end('not found');
     } catch (e) {
       console.error(e);
@@ -230,6 +305,9 @@ export async function startStudio(book, { port = 13300, host = '127.0.0.1', brow
     server.once('error', reject);
     server.listen(port, host, resolve);
   });
+  const books = listBooks(shelf);
+  console.log(`本棚: ${shelf}（${books.length} 冊）`);
+  for (const b of books) console.log(`  ${b.title}${b.error ? `（${b.error}）` : ''}  http://${host}:${port}${bookBase(b.slug)}/`);
   console.log(`組版の画面: http://${host}:${port}/  （止めるのは Ctrl+C）`);
   return server;
 }

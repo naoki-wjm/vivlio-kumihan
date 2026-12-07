@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>本の設定 — ビブリオ組版</title>
+<link rel="stylesheet" href="/static/top.css">
+<link rel="stylesheet" href="/static/settings.css">
+</head>
+<body>
+<header id="top">
+  <a class="button" href="/" title="本の一覧へ戻る">トップ</a>
+  <a id="to-spread" class="button">見開き</a>
+  <a id="to-list" class="button">話の一覧</a>
+  <h1 id="book-title">本の設定</h1>
+</header>
+<main>
+  <p id="lead">読み込み中…</p>
+  <form id="form" hidden autocomplete="off">
+
+    <fieldset>
+      <legend>判型</legend>
+      <label>大きさ <select id="trim"></select></label>
+      <div class="row" id="trim-custom">
+        <label>横 <input id="trim-w" type="number" min="50" max="420" step="0.1" inputmode="decimal"> mm</label>
+        <label>縦 <input id="trim-h" type="number" min="50" max="600" step="0.1" inputmode="decimal"> mm</label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>版面</legend>
+      <div class="row">
+        <label>字の大きさ <input id="font-size" type="number" min="4" max="40" step="0.05" inputmode="decimal"> pt</label>
+        <label>行送り <input id="pitch" type="number" min="4" max="120" step="0.05" inputmode="decimal"> pt</label>
+      </div>
+      <div class="row">
+        <label>一頁の行数 <input id="lines" type="number" min="1" max="80" step="1" inputmode="numeric"> 行</label>
+        <label id="chars-label">一行の字数 <input id="chars" type="number" min="1" max="120" step="1" inputmode="numeric"> 字</label>
+      </div>
+      <p class="hint" id="font-note"></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>余白（仕上がりの端から字の端まで）</legend>
+      <div class="row">
+        <label>天 <input id="m-top" type="number" min="0" max="200" step="0.01" inputmode="decimal"> mm</label>
+        <label>ノド <input id="m-inner" type="number" min="0" max="200" step="0.01" inputmode="decimal"> mm</label>
+      </div>
+      <p class="hint" id="rest-note"></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>書体</legend>
+      <label>本文の書体 <select id="font"></select></label>
+      <label id="font-custom-label" hidden>書体の名前（CSS の書き方。例: "Yu Mincho", serif）
+        <input id="font-custom" type="text" spellcheck="false" autocapitalize="off"></label>
+      <p class="hint">この PC に入っていない書体は、後ろに並べた書体で組まれます。</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>話</legend>
+      <label class="check"><input id="show-titles" type="checkbox"> 話の題を紙面に出す</label>
+      <label>話の間 <select id="break"></select></label>
+      <label id="sep-label" hidden>区切りの記号 <input id="sep" type="text" spellcheck="false"></label>
+    </fieldset>
+
+    <ul id="problems" hidden></ul>
+
+    <div class="row" id="actions">
+      <button id="save" type="submit">この設定で書く</button>
+      <button id="reset" type="button">元に戻す</button>
+      <span id="state"></span>
+    </div>
+    <p class="hint">書く先は、この本のフォルダの book.json です。書く前の中身は book.json.bak に控えます。</p>
+  </form>
+</main>
+<script src="/static/settings.js"></script>
+</body>
+</html>

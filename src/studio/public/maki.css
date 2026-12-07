@@ -352,3 +352,16 @@ a.button {
   display: inline-block;
   transform: skewY(-20deg);
 }
+
+/* 一覧のいちばん下の、本の設定への入口 */
+#list a.to-settings {
+  display: block;
+  margin-top: 28px;
+  padding: 10px 12px;
+  border: 1px dashed #c9c3b5;
+  border-radius: 8px;
+  color: #666;
+  text-decoration: none;
+  text-align: center;
+  font-size: 14px;
+}

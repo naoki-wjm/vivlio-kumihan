@@ -95,8 +95,16 @@
 #toc .kh-toc-part {
   margin-inline-end: 1em;
 }
+/* 頁番号は名前のすぐ後ろに詰めず、どの行も同じ高さ（行頭から 24 字ぶん下）に揃える。長い名前の時は版面の端まで */
+#toc .kh-toc-part > a {
+  display: flex;
+  justify-content: space-between;
+  inline-size: 24em;
+  max-inline-size: 100%;
+}
 #toc .kh-toc-part > a::after {
-  content: "\3000" target-counter(attr(href url), page);
+  content: target-counter(attr(href url), page);
+  margin-inline-start: 1em;
   text-combine-upright: all;
 }
 

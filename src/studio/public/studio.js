@@ -772,6 +772,7 @@
     showBookTitle();
     $('part-name').hidden = !state.book.parts.some((p) => p.canRename);
     $('to-list').href = BASE + '/maki';
+    $('to-settings').href = BASE + '/settings';
     state.book.parts.forEach((p, i) => ui.part.append(new Option(p.title, String(i))));
     ui.status.textContent = '頁数を数えています…';
     const firstShown = { at: null };

@@ -15,6 +15,7 @@ import { episodeTitleShown } from '../fixed.js';
 import { readContentsAt, setTitle } from '../contents.js';
 import { exportForVault } from '../export.js';
 import { listTemplates, createBook, addEpisode, addPart } from '../newbook.js';
+import { readSettings, applySettings } from '../settings.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, 'public');
@@ -357,6 +358,30 @@ export async function startStudio(shelfDir, { port = 13300, host = '127.0.0.1', 
         const slug = decodeURIComponent(m[1]);
         // 頭だけの住所（/b/<本>）は、相対の道筋が狂わないよう / を付けた方へ送る
         if (m[2] == null) { res.writeHead(302, { Location: `${bookBase(slug)}/${url.search}` }); return res.end(); }
+        // 設定の画面。本を開かずに本の設定（book.json）だけを読み書きする（数字が判型に入らず開けない本も直せるように）
+        if (m[2] === '/settings' || m[2] === '/api/settings') {
+          if (!listBooks(shelf).some((b) => b.slug === slug)) {
+            if (m[2] === '/settings') { res.writeHead(302, { Location: '/' }); return res.end(); }
+            return sendJson(res, 404, { error: `本が見つかりません: ${slug}` });
+          }
+          const dir = path.join(shelf, slug);
+          if (req.method === 'GET' && m[2] === '/settings') return sendFile(res, path.join(PUBLIC, 'settings.html'));
+          try {
+            if (req.method === 'GET') return sendJson(res, 200, readSettings(dir));
+            if (req.method === 'POST') {
+              const body = JSON.parse((await readBody(req)) || '{}');
+              const r = applySettings(dir, body.values, { dry: !!body.dry });
+              if (r.saved) {
+                // 次に開く時に、新しい設定で読み直して組み直す
+                opened.delete(slug);
+                console.log('設定 ' + slug + ' を書きました（前の中身は book.json.bak）');
+              }
+              return sendJson(res, 200, r);
+            }
+          } catch (e) {
+            return sendJson(res, 400, { error: String(e.message ?? e) });
+          }
+        }
         let ctx;
         try {
           ctx = bookOf(slug);

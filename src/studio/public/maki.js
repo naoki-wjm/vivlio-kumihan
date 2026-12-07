@@ -643,6 +643,12 @@
       // 工房で作った本：部の終わりに話を足せる（足したら、その話を開く）
       if (state.book.native) frag.append(addButton('＋ 話を足す', 'episodes', { part: part.id }));
     }
+    // 本の設定（判型・行数・字数・話の間など）の画面へ
+    const st = document.createElement('a');
+    st.className = 'add to-settings';
+    st.href = BASE + '/settings';
+    st.textContent = '本の設定';
+    frag.append(st);
     if (state.book.native) {
       frag.append(addButton('＋ 部を足す', 'parts', {}, 'add-part'));
       // 保管庫へ持って行く形のフォルダを、PC の out の中に書き出す（保管庫には書かない）

@@ -537,6 +537,7 @@
     ui.revert.disabled = false;
     ui.saveState.textContent = '';
     ui.toMaki.hidden = false;
+    $('ep-name').hidden = false;
     ui.toMaki.href = `${BASE}/maki#ep=${encodeURIComponent(ep)}&line=${line}`;
     highlight();
     state.stats = measure();
@@ -576,6 +577,15 @@
     if (state.ready && !state.busy && p?.canRename) openTitle(null, 'part:' + p.id);
   });
 
+  // 欄の「話の題」：選んでいる段落の話の題を直す（題を紙面に出さない本でも直せる）。打ちかけの段落は先に保存する
+  $('ep-name').addEventListener('click', async () => {
+    const s = state.sel;
+    if (!s || s.ref || !s.ep) return;
+    if (ui.editor.value !== s.saved) { clearTimeout(state.timer); await save(); }
+    if (state.busy || state.sel !== s || ui.editor.value !== s.saved) return;
+    openTitle($('viewer').querySelector('.kh-sel'), 'episode:' + s.ep);
+  });
+
   // ---- 見出しを開く：紙面の題（話の題・部の名前）を押すと、同じ欄で題を直す。原稿ではなく本の目録に控える ----
   function openTitle(el, ref = el.getAttribute('data-kh-title')) {
     const [kind, id] = [ref.slice(0, ref.indexOf(':')), ref.slice(ref.indexOf(':') + 1)];
@@ -588,6 +598,7 @@
     ui.revert.disabled = false;
     ui.saveState.textContent = '';
     ui.toMaki.hidden = true;
+    $('ep-name').hidden = true;
     highlight();
     state.stats = measure();
     state.baseline = structuredClone(state.stats);
@@ -710,7 +721,7 @@
     // 起動の途中（各編の頁数を数えている間）は開始頁が決まっていないので、選んだ編を覚えておき、起動の最後に開く
     if (!state.counted) { state.bootPick = Number(ui.part.value); return; }
     state.sel = null; state.baseline = null;
-    ui.editor.value = ''; ui.editor.disabled = true; ui.revert.disabled = true; ui.toMaki.hidden = true;
+    ui.editor.value = ''; ui.editor.disabled = true; ui.revert.disabled = true; ui.toMaki.hidden = true; $('ep-name').hidden = true;
     document.body.classList.remove('panel-open');
     ui.head.textContent = '段落をクリックすると、ここで原稿が開きます';
     ui.status.textContent = '組んでいます…';

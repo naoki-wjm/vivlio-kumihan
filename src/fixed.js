@@ -6,10 +6,14 @@
 //   - ルビの読みは組みの外（絶対配置）に描き、升を動かさない。位置は字の大きさ（em）と行の真ん中だけで決め、書体の上下の高さに頼らない
 // 紙（PDF）と見開きの画面だけに使う。電子（EPUB）は読む側が字の大きさを変えるので、今まで通りの段落のまま。
 import { breakParagraph } from './linebreak.js';
-import { escapeHtml, wrapTokensHtml } from './ruby.js';
+import { escapeHtml, wrapTokensHtml, parseFigureNote, FIG_NOTE_ANY } from './ruby.js';
 
 // 本文の中の区切りの注記：改ページ（次の頁）・改丁（次の奇数頁＝左頁。間に白頁が入る）・改見開き（次の偶数頁＝見開きの右）
 const NOTE_BREAK = /［＃(改ページ|改頁|改丁|改見開き)］/u;
+// 行を分ける所：区切りの注記と絵の注記（どちらも注記まるごとを組にして残す）
+const NOTE_CUT = new RegExp(`(［＃(?:改ページ|改頁|改丁|改見開き)］|${FIG_NOTE_ANY})`, 'iu');
+// 話の頭に置ける、絵の注記だけの行（題の行より前に、絵の頁として効かせる）
+const FIG_ONLY = new RegExp(`^(?:${FIG_NOTE_ANY})+$`, 'iu');
 const BREAK_TO = { 改ページ: 'page', 改頁: 'page', 改丁: 'recto', 改見開き: 'verso' };
 // その頁の中身を、頁の左右の真ん中に置く
 const NOTE_CENTER = /［＃ページの左右中央］/gu;
@@ -87,7 +91,7 @@ export function episodeTitleShown(book, ep) {
 function startsWithHeadingNote(body) {
   for (const raw of String(body ?? '').split('\n')) {
     const line = raw.replace(/[ \t\r]+$/, '');
-    if (!line.trim() || LEAD_NOTE.test(line.trim())) continue;
+    if (!line.trim() || LEAD_NOTE.test(line.trim()) || FIG_ONLY.test(line.trim())) continue;
     const hd = line.match(NOTE_HEADING);
     return !!hd && plainRuby(hd[2].trim()) === hd[3];
   }
@@ -119,10 +123,13 @@ function headingItems(book, layout, text, spec, ref, extra = {}) {
  * opts.partHeading: 編の名前の行を置くか（一話だけを組む時は置かない）
  * opts.firstPageOdd: 編の本文の最初の頁が奇数頁か。既定は偶数頁（本文は奇数頁の章扉の次から始まる）。
  *   一話だけを組む時（--only 話id）は、その話が 1 頁目から始まるので奇数頁
+ * opts.runningEpisode: 柱に話の題を出す本。話の最初の行に題を持たせる（running）
  *
  * 本文の中の注記（青空文庫式）：
  *   ［＃改ページ］［＃改丁］［＃改見開き］: 区切り（改丁は次の奇数頁、改見開きは次の偶数頁から。間に白頁を入れる）。
  *     話の本文の頭（空行だけを挟んで）にある物は、話の題の行より前に効く（本の決まりより強い区切りを、話ごとに置く時）
+ *     区切りの直後（まだ何も置いていない頁）に来た［＃改ページ］は、その頁を白頁として残す（手で入れた白頁。縦式の「改ページ・空行・改ページ」）
+ *   ［＃説明（ファイル名、横W×縦H）入る］: 絵。そこで頁を改め、絵を一頁に置き、次の頁から続ける。話の本文の頭（空行と区切りだけを挟んで）の物は題の行より前
  *   ［＃ページの左右中央］: その頁の行を、頁の左右の真ん中に寄せる
  *   ［＃「…」は大見出し／中見出し／小見出し］: その一行を見出しの行にする。字下げは行頭の全角空白の数（見出しの字で数える）、
  *     前後の空きは原稿の見出しの前後にある空行の数のまま（blankLines に依らず、話の頭でも数える）
@@ -141,14 +148,24 @@ export function planPart(book, layout, part, opts = {}) {
       else items.push({ kind: 'break', to: brk });
     }
     const lines = ep.body.split('\n').map((l) => l.replace(/[ \t\r]+$/, ''));
-    // 本文の頭の区切りの注記（本の決まりより強い改丁・改見開き）は、題の行より前に効かせる
+    // 本文の頭の区切りの注記（本の決まりより強い改丁・改見開き、手で入れた白頁の改ページ）と絵の注記は、題の行より前に効かせる
     let lead = 0;
     for (let k = 0; k < lines.length; k++) {
-      if (!lines[k].trim()) continue;
-      if (!LEAD_BREAK.test(lines[k].trim())) break;
-      for (const m of lines[k].matchAll(new RegExp(NOTE_BREAK, 'gu'))) items.push({ kind: 'break', to: BREAK_TO[m[1]] });
+      const t = lines[k].trim();
+      if (!t) continue;
+      if (LEAD_BREAK.test(t)) {
+        for (const m of t.matchAll(new RegExp(NOTE_BREAK, 'gu'))) items.push({ kind: 'break', to: BREAK_TO[m[1]], note: true });
+      } else if (FIG_ONLY.test(t)) {
+        for (const m of t.matchAll(new RegExp(FIG_NOTE_ANY, 'giu'))) items.push({ kind: 'figure', fig: parseFigureNote(m[0]), src: `${ep.id}:${ep.bodyLine + k}` });
+      } else break;
       lead = k + 1;
     }
+    // 柱に話の題を出す本：話の最初の行に題を持たせる（themes/print.css の string-set が拾う）
+    let runMark = opts.runningEpisode ? String(ep.title ?? '') : null;
+    const markRun = (it) => {
+      if (runMark !== null) { it.running = runMark; runMark = null; }
+      return it;
+    };
     // 見出し：編の最初の話は「編の名前の行 → 話の題」。見出しと本文の一行目は同じ頁に置く（頁の終わりに見出しだけ残さない）
     const head = [
       ...(i === partAt && specs.part && (opts.partHeading ?? true) ? headingItems(book, layout, part.title, specs.part, 'part:' + part.id) : []),
@@ -156,23 +173,33 @@ export function planPart(book, layout, part, opts = {}) {
     ];
     if (head.length) {
       head[0].keepRun = head.length + 1;
+      markRun(head.find((it) => it.kind === 'heading'));
       items.push(...head);
     }
     const blanksAfter = (li) => { let n = 0; while (li + 1 + n < lines.length && !lines[li + 1 + n].trim()) n++; return n; };
     let first = true; // 話の本文の一行目がまだ
     let blanks = 0; // 直前に続いた空行の数
     let afterHeading = false; // 直前が見出しの注記の行
+    let afterFigure = false; // 直前の行が絵の注記で終わった
     lines.forEach((line, li) => {
       if (li < lead) return;
       if (!line.trim()) { blanks++; return; }
-      let run = blanks;
+      // 絵の頁の直後の空行は空けない（次の頁は一行目から。既刊の挿絵の後ろの頁と同じ）
+      let run = afterFigure ? 0 : blanks;
       blanks = 0;
+      afterFigure = false;
       const src = `${ep.id}:${ep.bodyLine + li}`;
-      const segs = line.split(NOTE_BREAK); // [字, 区切り, 字, 区切り, 字 …]
+      const segs = line.split(NOTE_CUT); // [字, 区切りか絵の注記, 字, 区切りか絵の注記, 字 …]
       segs.forEach((seg, k) => {
         if (k % 2 === 1) {
           // 区切りの前の空行は、頁の終わりなので空けない
-          items.push({ kind: 'break', to: BREAK_TO[seg] });
+          const b = seg.match(NOTE_BREAK);
+          if (b) items.push({ kind: 'break', to: BREAK_TO[b[1]], note: true });
+          // 絵：そこで頁を改め、絵を一頁に置く（次の頁から続ける）
+          else {
+            items.push({ kind: 'figure', fig: parseFigureNote(seg), src });
+            if (k === segs.length - 2 && !segs[k + 1].trim()) afterFigure = true;
+          }
           run = 0;
           afterHeading = false;
           return;
@@ -189,6 +216,7 @@ export function planPart(book, layout, part, opts = {}) {
           const after = k === segs.length - 1 ? blanksAfter(li) : 0;
           const head = headingItems(book, layout, hd[2], { level: NOTE_LEVEL[hd[4]], indent: [...hd[1]].filter((c) => c === '　').length, before: run, after: 0 }, null, { src });
           head[0].keepRun = head.length + after + 1;
+          markRun(head[0]);
           items.push(...head);
           run = 0;
           afterHeading = true;
@@ -199,7 +227,7 @@ export function planPart(book, layout, part, opts = {}) {
         run = 0;
         afterHeading = false;
         for (const l of breakParagraph(piece, layout.charsPerLine, { combineMarks: book.combineMarks })) {
-          items.push({ kind: 'text', src, ep: ep.id, tokens: l.tokens, hang: l.hang, epStart: first });
+          items.push(markRun({ kind: 'text', src, ep: ep.id, tokens: l.tokens, hang: l.hang, epStart: first }));
           first = false;
         }
       });
@@ -213,8 +241,29 @@ export function planPart(book, layout, part, opts = {}) {
   const pages = [];
   let cur = [];
   const close = () => { pages.push(cur); cur = []; };
+  let afterBreak = false; // 直前に置いた物が区切り（その後ろにまだ何も置いていない）
   for (const it of items) {
+    if (it.kind === 'figure') {
+      // 絵の頁：頁を改め、絵を一頁に置く。次の物は次の頁から
+      if (cur.length) close();
+      const pg = [];
+      pg.figure = it.fig;
+      pg.src = it.src;
+      pages.push(pg);
+      cur = [];
+      afterBreak = false;
+      continue;
+    }
     if (it.kind === 'break') {
+      // 手で入れた白頁：区切りの直後（何も置いていない頁）に、原稿の［＃改ページ］がもう一つ来たら、その頁を白頁として残す
+      // （縦式の「改ページ・空行・改ページ」。話の間の区切りの後ろに、原稿の頭の［＃改ページ］が来た時も同じ）
+      if (!cur.length && afterBreak && it.note && it.to === 'page') {
+        const blank = [];
+        blank.blank = true;
+        blank.hand = true;
+        pages.push(blank);
+      }
+      afterBreak = true;
       if (cur.length) close();
       // 改丁は奇数頁、改見開きは偶数頁まで、白頁を足して送る（頁の頭にいる時も、奇数・偶数が合わなければ足す）
       const wantOdd = it.to === 'recto' ? true : it.to === 'verso' ? false : null;
@@ -236,6 +285,7 @@ export function planPart(book, layout, part, opts = {}) {
     // 見出しのかたまり（と本文の一行目）がこの頁の残りに入らなければ、次の頁から
     if (it.keepRun && cur.length && it.keepRun <= L && cur.length + it.keepRun > L) close();
     if (!cur.length && it.kind === 'blank' && !it.keep) continue;
+    afterBreak = false;
     cur.push(it);
   }
   if (cur.length) pages.push(cur);
@@ -288,23 +338,30 @@ function lineHtml(tokens) {
   return html + rts;
 }
 
-/** 道具が割った頁を、そのまま並べさせる HTML（一編の本文） */
-export function fixedPartBodyHtml(book, part, plan) {
-  const cls = `kh-body kh-fixed part-${part.id} ${breakClass(book)}`;
+/**
+ * 道具が割った頁を、そのまま並べさせる HTML（一編の本文）。
+ * figureHtml(fig, src): 絵の頁の HTML（src/render.js の figurePageHtml。build.js が絵の置き場を見て渡す）。無ければ白頁
+ */
+export function fixedPartBodyHtml(book, part, plan, figureHtml = null, { extraClass = '' } = {}) {
+  const cls = `${extraClass ? `${extraClass} ` : ''}kh-body kh-fixed part-${part.id} ${breakClass(book)}`;
   const pages = plan.pages.map((lines) => {
-    // 改丁・改見開きで入れた白頁（柱・ノンブルを出さない）
+    // 改丁・改見開き・手で入れた白頁（柱・ノンブルを出さない）
     if (lines.blank) return '<div class="kh-pg kh-pg-blank">\n<p class="kh-ln kh-blank"></p>\n</div>';
+    // 絵の頁（柱・ノンブルを出さない。絵は頁の背景として塗り足しまで敷く）
+    if (lines.figure) return figureHtml ? figureHtml(lines.figure, lines.src, { fixed: true }) : '<div class="kh-pg kh-pg-blank">\n<p class="kh-ln kh-blank"></p>\n</div>';
     const ls = lines.map((it) => {
+      // 柱に出す話の題（themes/print.css の string-set が拾う）
+      const run = it.running !== undefined ? ` data-kh-running="${escapeHtml(it.running)}"` : '';
       if (it.kind === 'blank') return '<p class="kh-ln kh-blank"></p>';
       if (it.kind === 'sep') return `<p class="kh-ln kh-separator" aria-hidden="true">${escapeHtml(it.text)}</p>`;
       if (it.kind === 'heading') {
         const size = it.scale !== 1 ? ` style="font-size: ${Number(it.scale.toFixed(4))}em"` : '';
         // 話の題・編の名前の行は題の直し（data-kh-title）、本文の中の見出しの注記は原稿の行（data-kh-src）につなぐ
         const ref = it.ref ? ` data-kh-title="${escapeHtml(it.ref)}"` : ` data-kh-src="${it.src}"`;
-        return `<p class="kh-ln kh-hd kh-hd-${it.level}${it.hang ? ' kh-hang' : ''}" role="heading"${ref}${size}>${lineHtml(it.tokens)}</p>`;
+        return `<p class="kh-ln kh-hd kh-hd-${it.level}${it.hang ? ' kh-hang' : ''}" role="heading"${ref}${run}${size}>${lineHtml(it.tokens)}</p>`;
       }
       const start = it.epStart ? ` id="ep-${it.ep}" data-kh-ep-start="${it.ep}"` : '';
-      return `<p class="kh-ln${it.hang ? ' kh-hang' : ''}"${start} data-kh-src="${it.src}">${lineHtml(it.tokens)}</p>`;
+      return `<p class="kh-ln${it.hang ? ' kh-hang' : ''}"${start} data-kh-src="${it.src}"${run}>${lineHtml(it.tokens)}</p>`;
     });
     // 左右中央：頁の行数の残りの半分を、頁の右（行の並びの頭）に空ける。行の数は最後の字のある行まで
     let style = '';
@@ -338,20 +395,23 @@ export function breakClass(book) {
 
 /**
  * 測った紙面と比べるための、道具が決めた行と頁（頁は編の本文の中の 0 始まり、行は 1 始まり）。
- * blankPages: 改丁・改見開きで入れた白頁、centerPages: 左右中央の頁（どちらも頁の番号の並び）
+ * blankPages: 改丁・改見開き・手で入れた白頁、centerPages: 左右中央の頁（どちらも頁の番号の並び）、
+ * figurePages: 絵の頁（{ page, file, src }。page は頁の番号、file は注記のファイル名、src は原稿の「話id:行」）
  */
 export function planSummary(plan) {
   const lines = [];
   const blankPages = [];
   const centerPages = [];
+  const figurePages = [];
   plan.pages.forEach((page, pi) => {
     if (page.blank) blankPages.push(pi);
     if (page.center) centerPages.push(pi);
+    if (page.figure) figurePages.push({ page: pi, file: page.figure.file, src: page.src });
     page.forEach((it, li) => {
       if (it.kind === 'text') lines.push({ page: pi, line: li + 1, src: it.src, ep: it.ep, text: it.tokens.map((t) => t.text).join(''), hang: it.hang });
       else if (it.kind === 'sep') lines.push({ page: pi, line: li + 1, src: 'sep', text: it.text });
       else if (it.kind === 'heading') lines.push({ page: pi, line: li + 1, src: 'heading', text: it.tokens.map((t) => t.text).join('') });
     });
   });
-  return { pageCount: plan.pages.length, blankPages, centerPages, lines };
+  return { pageCount: plan.pages.length, blankPages, centerPages, figurePages, lines };
 }

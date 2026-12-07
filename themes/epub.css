@@ -33,6 +33,52 @@
   max-height: 100%;
 }
 
+/* 扉の絵：絵を見せ、書名の字は読み上げ用に残して隠す */
+.kh-title.has-image {
+  margin: 0;
+}
+.kh-title.has-image .kh-book-title,
+.kh-title.has-image .kh-book-author {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.kh-title-image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  margin: 0 auto;
+}
+
+/* 本文の中の絵：前後で頁を改め、一頁に収める */
+.kh-figure {
+  margin: 0;
+  text-align: center;
+  break-before: page;
+  break-after: page;
+}
+.kh-figure-image {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+}
+.kh-fig-frame {
+  border: 1px dashed #999;
+  padding: 1em;
+}
+.kh-fig-missing-name {
+  font-size: 0.7em;
+  color: #888;
+}
+.kh-front-page {
+  break-before: page;
+}
+
 #toc .kh-toc-part > ol {
   margin-inline-start: 1em;
 }

@@ -102,6 +102,18 @@
         s.textContent = m[6].replace(/！/g, '!').replace(/？/g, '?');
         frag.append(s);
       } else if (m[7]) {
+        // 縦中横の注記（…18［＃「18」は縦中横］）：直前の字を紙と同じに一升へ収めて見せる（保存の時は元の字に戻る）
+        const tcy = m[7].match(/^［＃「([^」]+)」は縦中横］$/);
+        const prev = frag.lastChild;
+        if (tcy && prev?.nodeType === Node.TEXT_NODE && prev.data.endsWith(tcy[1])) {
+          prev.data = prev.data.slice(0, -tcy[1].length);
+          const c = document.createElement('span');
+          c.className = 'tcy';
+          c.contentEditable = 'false';
+          c.dataset.raw = tcy[1];
+          c.textContent = tcy[1].replace(/[！-～]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+          frag.append(c);
+        }
         const s = document.createElement('span');
         s.className = 'note';
         s.contentEditable = 'false';

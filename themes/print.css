@@ -27,13 +27,65 @@
   }
 }
 
+/* 柱に話の題を出す本（本の設定 runningHead に "episode"）：話の最初の行（data-kh-running）の題を拾う。中身は自動生成 CSS の string(kh-episode) */
+[data-kh-running] {
+  string-set: kh-episode attr(data-kh-running);
+}
+
 /* 扉・目次：柱なし、奇数頁（右綴じなので左頁）から */
 .kh-front {
   break-before: recto;
 }
 
+/* 扉と目次の間の頁（扉の裏の注意書きなど）：扉の次の頁から。柱なし */
+.kh-front-page {
+  break-before: page;
+}
+
 .kh-title {
   padding-inline-start: 30%;
+}
+
+/* 扉の絵（本の設定 titleImage）：自動生成 CSS が頁の背景に敷く。書名の字は絵の中にあるので隠す（読み上げ・目次の頁番号のために残す） */
+.kh-title.has-image {
+  padding: 0;
+}
+.kh-title.has-image .kh-book-title,
+.kh-title.has-image .kh-book-author {
+  visibility: hidden;
+  margin: 0;
+  font-size: 1em;
+}
+.kh-title-image {
+  display: none;
+}
+
+/* 本文の中の絵の頁：一頁まるごと。絵は自動生成 CSS が頁の背景として敷く（頁の型 kh-fig-<番号>。柱・ノンブルなし）。本文側の img は紙では隠す */
+.kh-figure {
+  margin: 0;
+  break-before: page;
+  break-after: page;
+}
+.kh-figure .kh-figure-image {
+  display: none;
+}
+/* 中身の無い要素には頁が出来ないので、見えない字を一つ置く */
+.kh-figure:not(.kh-fig-missing)::before {
+  content: "\200B";
+}
+/* 絵が見つからない時：枠とファイル名だけの頁（柱・ノンブルなし）。枠の大きさは自動生成 CSS が版面に合わせる */
+.kh-figure.kh-fig-missing,
+.kh-pg.kh-fig-missing {
+  page: kh-fig-missing;
+}
+.kh-fig-frame {
+  box-sizing: border-box;
+  border: 0.3mm dashed #999;
+}
+.kh-fig-missing-name {
+  margin: 1em;
+  font-size: 0.7em;
+  color: #888;
 }
 
 /* 紙の目次は編だけ、頁番号つき */

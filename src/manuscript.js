@@ -2,7 +2,7 @@
 import { NO_TITLE } from './contents.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { convertInline, PAGE_BREAK } from './ruby.js';
+import { convertInline, CUT_RE, parseFigureNote, FIG_NOTE_ANY } from './ruby.js';
 
 /** フロントマターを外し、簡単な YAML（スカラーと文字列の配列）だけ読む */
 export function splitFrontmatter(raw) {
@@ -157,8 +157,9 @@ export function loadManuscripts(book, warn, dir = book.source.dir) {
  * 本文を段落の配列（HTML 文字列）にする。
  * 空行は「段落の区切り」とみなして紙面では空けない（blankLines: "keep" なら空き行を残す）。
  * 空行のない原稿（一行一段落）も、行ごとに段落になる。
+ * figure(fig, mark): 絵の注記の所に置く HTML を返す（無ければ改ページだけ）。fig は ruby.js の parseFigureNote の形、mark は段落の目印の属性
  */
-export function bodyToHtml(body, { blankLines = 'collapse', combineMarks = false, srcId = null, lineOffset = 0 } = {}, warn = () => {}) {
+export function bodyToHtml(body, { blankLines = 'collapse', combineMarks = false, srcId = null, lineOffset = 0, figure = null } = {}, warn = () => {}) {
   const out = [];
   let pendingBlank = false;
   body.split('\n').forEach((rawLine, i) => {
@@ -172,11 +173,23 @@ export function bodyToHtml(body, { blankLines = 'collapse', combineMarks = false
     // 段落の目印: どの原稿の何行目（0 始まり、フロントマター込み）か。頁で分かれた断片の全部に写る
     const mark = srcId ? ` data-kh-src="${srcId}:${lineOffset + i}"` : '';
     const html = convertInline(line, warn, { combineMarks });
-    const pieces = html.split(PAGE_BREAK);
-    pieces.forEach((piece, k) => {
-      if (k > 0) out.push(`<div class="page-break"${mark}></div>`);
-      if (piece.trim()) out.push(`<p${mark}>${piece}</p>`);
-    });
+    // 切れ目：改ページ（組は undefined）と絵の注記（組は注記の字）が交互に入る
+    const pieces = html.split(new RegExp(CUT_RE.source, 'gu'));
+    for (let k = 0; k < pieces.length; k += 2) {
+      if (k > 0) {
+        const fig = pieces[k - 1] !== undefined ? parseFigureNote(pieces[k - 1]) : null;
+        if (fig) out.push(figure ? figure(fig, mark) : `<div class="page-break"${mark}></div>`);
+        else out.push(`<div class="page-break"${mark}></div>`);
+      }
+      if (pieces[k].trim()) out.push(`<p${mark}>${pieces[k]}</p>`);
+    }
   });
+  return out;
+}
+
+/** 本文の中の絵の注記を、出てくる順に（同じ絵が二度出ても一つずつ） */
+export function figuresIn(body) {
+  const out = [];
+  for (const m of String(body ?? '').matchAll(new RegExp(FIG_NOTE_ANY, 'giu'))) out.push(parseFigureNote(m[0]));
   return out;
 }

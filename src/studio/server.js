@@ -155,7 +155,8 @@ function openBook(book, { browserLines }) {
       lines: g.lineMode.mode,
       // 自前の折り返しは、行と頁を道具が決めた本文と、並べるだけの CSS
       styles: ['/themes/common.css', '/themes/print.css', `${base}/gen/studio-layout.css`, ...(g.ownLines ? ['/themes/fixed-lines.css'] : [])],
-      front: [`${base}/book/front-title.html`, `${base}/book/front-toc.html`],
+      // 前付け：扉 → 扉と目次の間の頁（注意書きなど。本の設定 frontPages）→ 目次
+      front: [`${base}/book/front-title.html`, ...(g.front ?? []).map((fp) => `${base}/book/${g.ownLines && fp.fixedHref ? fp.fixedHref : fp.href}`), `${base}/book/front-toc.html`],
       parts: g.parts.map((p) => ({
         id: p.id,
         title: p.title,

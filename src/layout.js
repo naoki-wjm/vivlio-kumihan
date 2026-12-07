@@ -74,8 +74,39 @@ export function computeLayout(input = {}) {
 
 const css = (s) => JSON.stringify(s);
 
-/** 紙（PDF）用の CSS。@page の数字と、編ごとの柱・章扉の絵 */
-export function printCss(layout, parts, book = {}) {
+/**
+ * 柱（頁の下の端の見出し）に何を出すか。本の設定 runningHead: { "left": …, "right": … }（左頁＝奇数頁、右頁＝偶数頁。右綴じ）
+ *   "book": 書名 / "part": 部の名前（部の設定に running があればそれ。今までの柱）/ "episode": 話の題 / "none": 出さない（ノンブルだけ）
+ * 書かなければ左右とも "part"（今までと同じ柱）。知らない値も "part"
+ */
+export const RUNNING_KINDS = ['book', 'part', 'episode', 'none'];
+export function runningSpec(book = {}) {
+  const v = book.runningHead ?? {};
+  const pick = (k) => (RUNNING_KINDS.includes(v?.[k]) ? v[k] : 'part');
+  return { left: pick('left'), right: pick('right') };
+}
+/** 柱のどちらかの頁に kind を出す本か */
+export const runningUses = (book, kind) => Object.values(runningSpec(book)).includes(kind);
+
+/**
+ * 頁いっぱいに敷く絵の大きさ（mm）。縦横比を保ったまま、塗り足しまで含めた頁に収まるいちばん大きな大きさ（contain）。
+ * 絵の縦横比が仕上がりと塗り足しの比と違う時は、余りは塗り足しの外側の端に白く残る（仕上がりの内側に白が出ない範囲なら断ち落とされる）。
+ * size（絵の画素の横・縦）が分からなければ CSS の contain に任せる
+ */
+export function backgroundSize(layout, size) {
+  const bw = layout.W + 2 * (layout.bleed || 0);
+  const bh = layout.H + 2 * (layout.bleed || 0);
+  if (!size?.width || !size?.height) return 'contain';
+  const k = Math.min(bw / size.width, bh / size.height);
+  return `${r(size.width * k)}mm ${r(size.height * k)}mm`;
+}
+
+/**
+ * 紙（PDF）用の CSS。@page の数字と、編ごとの柱・章扉の絵。
+ * extra.title: 扉の絵 { href, size }。extra.figures: 本文の中の絵 [{ cls, href, size }]（href は CSS からの道筋。size は絵の画素の { width, height }）
+ * parts の coverSize: 章扉の絵の画素の { width, height }（縦横比を保って敷く）
+ */
+export function printCss(layout, parts, book = {}, extra = {}) {
   const L = layout;
   const lines = [];
   lines.push('/* 自動生成（vivlio-kumihan）: 本ごとの設定から作った版面。手で直さない */');
@@ -113,20 +144,39 @@ export function printCss(layout, parts, book = {}) {
   const edgeShift = L.halfLeading;
   const sep = book.runningSeparator ?? '　';
   const boxStyle = `font-size: ${r(L.runningFont)}mm; padding-top: ${r(padTop)}mm;${book.fontFamily ? ` font-family: ${book.fontFamily};` : ''}`;
+  const spec = runningSpec(book);
+  // 柱の中身（CSS の content の値）。話の題は、話の最初の行の data-kh-running を string-set で拾う（themes/print.css）
+  const runOf = (kind, p) => ({
+    book: css(book.title ?? ''),
+    part: css(p.running ?? p.title ?? ''),
+    episode: 'string(kh-episode)',
+    none: null,
+  })[kind];
+  // 頁いっぱいの絵（章扉・扉・挿絵）：余白なしの頁の背景に、縦横比を保って塗り足しまで敷く
+  const bg = (href, size) => `margin: 0; background: url(${css(href)}) center / ${backgroundSize(L, size)} no-repeat;`;
   for (const p of parts) {
-    const running = p.running ?? p.title ?? '';
-    // 左頁（奇数）: 「ノンブル　柱」 / 右頁（偶数）: 「柱　ノンブル」
+    // 左頁（奇数）: 「ノンブル　柱」 / 右頁（偶数）: 「柱　ノンブル」（柱を出さない側はノンブルだけ）
     // 左頁の左下の箱は、左の余白から遊びを取った分だけ左へ伸びるので、その分を足して字の位置を前と同じに保つ
     const leftShift = r(L.pageOuter) - leftPage.left;
-    lines.push(`@page body-${p.id}:left { @bottom-left { content: counter(page) ${css(sep)} ${css(running)}; ${boxStyle} padding-left: ${r(edgeShift + leftShift)}mm; } }`);
-    lines.push(`@page body-${p.id}:right { @bottom-right { content: ${css(running)} ${css(sep)} counter(page); ${boxStyle} padding-right: ${r(edgeShift)}mm; } }`);
+    const lr = runOf(spec.left, p);
+    const rr = runOf(spec.right, p);
+    lines.push(`@page body-${p.id}:left { @bottom-left { content: counter(page)${lr ? ` ${css(sep)} ${lr}` : ''}; ${boxStyle} padding-left: ${r(edgeShift + leftShift)}mm; } }`);
+    lines.push(`@page body-${p.id}:right { @bottom-right { content: ${rr ? `${rr} ${css(sep)} ` : ''}counter(page); ${boxStyle} padding-right: ${r(edgeShift)}mm; } }`);
     lines.push(`.kh-body.part-${p.id} { page: body-${p.id}; }`);
     if (p.coverHref) {
-      const bw = L.W + 2 * (L.bleed || 0);
-      const bh = L.H + 2 * (L.bleed || 0);
-      lines.push(`@page cover-${p.id} { margin: 0; background: url(${css(p.coverHref)}) center / ${bw}mm ${bh}mm no-repeat; }`);
+      lines.push(`@page cover-${p.id} { ${bg(p.coverHref, p.coverSize)} }`);
       lines.push(`.kh-part-cover.part-${p.id} { page: cover-${p.id}; }`);
     }
+  }
+  // 絵が見つからない時の枠：版面いっぱい
+  lines.push(`.kh-fig-frame { width: ${r(L.boxBlockWidth)}mm; height: ${r(L.lineLength)}mm; }`);
+  if (extra.title?.href) {
+    lines.push(`@page kh-title-image { ${bg(extra.title.href, extra.title.size)} }`);
+    lines.push('.kh-title-page.has-image { page: kh-title-image; }');
+  }
+  for (const f of extra.figures ?? []) {
+    lines.push(`@page ${f.cls} { ${bg(f.href, f.size)} }`);
+    lines.push(`.${f.cls} { page: ${f.cls}; }`);
   }
   return lines.join('\n') + '\n';
 }

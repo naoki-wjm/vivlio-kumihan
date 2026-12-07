@@ -14,6 +14,7 @@
 .kh-fixed .kh-pg-blank {
   page: kh-blank;
 }
+/* 絵の頁：頁の型（kh-fig-<番号>。余白なし・絵を背景に敷く）は自動生成 CSS が付ける。絵が見つからない時は themes/print.css の枠だけの頁 */
 
 .kh-fixed p.kh-ln {
   margin: 0;

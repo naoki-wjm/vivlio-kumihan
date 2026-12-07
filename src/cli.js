@@ -74,7 +74,7 @@ async function main() {
     const over = {};
     if (opts.like) {
       const b = JSON.parse(fs.readFileSync(path.join(path.resolve(opts.like), 'book.json'), 'utf8'));
-      for (const k of ['author', 'layout', 'headings', 'combineMarks', 'fontFamily', 'runningSeparator', 'reference']) if (b[k] !== undefined) over[k] = b[k];
+      for (const k of ['author', 'layout', 'headings', 'combineMarks', 'fontFamily', 'runningSeparator']) if (b[k] !== undefined) over[k] = b[k];
     }
     const { importTateshiki } = await import('./tateshiki.js');
     const { dir, report } = importTateshiki(path.resolve(opts.import), shelf, { slug: opts.slug, title: opts.title, template: opts.template, book: over });

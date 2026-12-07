@@ -6,7 +6,8 @@
 // 分け方の決まり：
 //   見出し: 「（字下げ）見出しの字［＃「見出しの字」は大見出し／中見出し／小見出し］」の一行
 //   区切り: 一行だけの［＃改ページ］［＃改丁］［＃改見開き］
-//   扉: 書名の見出しのある頁、または絵の注記だけの頁（道具が扉を出すので外す）
+//   扉: 書名の見出しのある頁（道具が扉を出すので、字は外す）
+//   書名の扉の絵: 扉の頁にある絵。字の扉が無い本では、目次より前の最初の絵 → 本の設定 titleImage（"images/<注記のファイル名>"）。注記は原稿に残さない
 //   目次: 「目次」の見出しのある頁（道具が目次を出すので外す。中身は分け方の照らし合わせにだけ使う）
 //   話の頭: 区切りの後ろ（空行・絵の注記・左右中央を挟んでよい）の見出しで、段が「ふつうの題」以上の物と、ふつうの題の形の見出し
 //   ふつうの題の形: 話の頭の見出しで、いちばん多い形（段・行頭の全角空白の数・前の空行の数・後ろの空行の数）
@@ -14,12 +15,17 @@
 //     → 形の違う見出し（あとがき等）は、題の字を目録に写した上で、原稿の中に注記のまま残す（紙面は原稿の注記で組み、目録の題の行は出さない）
 //   部の頭: 見出しのすぐ後ろ（空行・絵の注記を挟んでよい）が、また見出し（話の題）になっている物。または左右中央の頁にその見出しだけがある物
 //   書名の見出し（扉・奥付）と、ふつうの題より小さい段の見出し（日記の頁など）は、話を分けず原稿の中に注記のまま残す
-//   目次より前の、扉でも目次でもない頁（扉の裏の注意書きなど）は、今の道具に置き場が無いので外す。目次より後ろで最初の話より前の頁は、
-//     題の無い話（目録の題が空）として最初の部の頭に置く
-//   絵の注記（［＃…（….jpg、横W×縦H）入る］）は今の道具では組めないので外す（部の頭の物は扉絵の手掛かりとして控える）
+//   目次より前の、扉でも目次でもない頁（扉の裏の注意書きなど）は、原稿 front-1.md にまとめ（頁の間は［＃改ページ］）、
+//     本の設定 frontPages に載せる（扉と目次の間に組む）。目次より後ろで最初の話より前の頁は、題の無い話（目録の題が空）として最初の部の頭に置く
+//   絵の注記（［＃…（….jpg、横W×縦H）入る］）は原稿に注記のまま残す（組む時に、本のフォルダの images/ の同じ名前の絵を一頁に置く）。
+//     部の頭（区切りと部の見出しの間）の最初の絵だけは、章扉の絵として本の設定 partCovers: { 部のid: "images/<ファイル名>" } に回し、原稿には残さない
+//     話の頭（区切りと話の題の間）の絵は、その話の原稿の頭に置く（紙面では題の行より前に一頁）
+//   手で入れた白頁（話の間の［＃改ページ］が、間に空行だけを挟んで二つ以上続く所）は、本の決まりが改ページの時、
+//     二つ目からを話の原稿の頭に［＃改ページ］として残す（組む時に白頁になる）
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FIG_NOTE_RE } from './ruby.js';
 
 const TEMPLATES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates');
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -29,6 +35,7 @@ const BREAK_KIND = { 改ページ: 'page', 改頁: 'page', 改丁: 'recto', 改�
 const BREAK_NOTE = { page: '［＃改ページ］', recto: '［＃改丁］', verso: '［＃改見開き］' };
 const CENTER_LINE = /^［＃ページの左右中央］$/u;
 const FIG_LINE = /^［＃[^］]*（[^）]*\.(?:jpe?g|png|gif|webp)[^）]*）入る］$/iu;
+const FIG_PARSE = FIG_NOTE_RE;
 const HEADING_LINE = /^([\s　]*)(.+?)［＃「(.+?)」は(大|中|小)見出し］$/u;
 const LEVEL = { 大: 'large', 中: 'medium', 小: 'small' };
 const RANK = { small: 1, medium: 2, large: 3 };
@@ -158,22 +165,41 @@ export function parseTateshiki(raw, opts = {}) {
     if (solid.every((i) => ['fig', 'center'].includes(info[i].kind))) return 'figure';
     return 'other';
   });
+  // 書名の扉の絵：扉の頁にある絵、または（字の扉が無い本で）目次より前の最初の絵。縦式では絵の注記は一頁まるごとの絵
+  const figOf = (i) => {
+    const m = lines[i].match(FIG_PARSE);
+    return m ? { file: m[2].trim(), caption: m[1].trim(), line: i + 1 } : null;
+  };
+  const figures = []; // 原稿に残した絵の注記 { file, line, where }
+  let titleImage = null;
+  const hasTitlePage = pageKind.includes('title');
+  pages.forEach((pg, pi) => {
+    if (titleImage) return;
+    const k = pageKind[pi];
+    const figs = pg.filter((i) => info[i].kind === 'fig');
+    if (!figs.length) return;
+    if (k === 'title' || (!hasTitlePage && (tocAt < 0 || pi < tocAt) && k !== 'toc')) {
+      titleImage = figOf(figs[0]);
+      info[figs[0]] = { kind: 'used' };
+    }
+  });
   const leading = [];
+  const frontPages = []; // 目次より前の、扉でも目次でもない頁（扉と目次の間に置く）
   pages.forEach((pg, pi) => {
     const k = pageKind[pi];
-    const solid = pg.filter((i) => info[i].kind !== 'blank');
-    if (k === 'empty') return;
-    if (k === 'title') { removed.push({ what: '扉（道具が扉を出す）', ...at(solid[0]), lines: solid.map((i) => lines[i]) }); return; }
-    if (k === 'toc') { removed.push({ what: '手打ちの目次（道具が目次を出す）', ...at(solid[0]), lines: solid.map((i) => lines[i]) }); return; }
-    if (k === 'figure') { removed.push({ what: '扉絵の頁（絵は今の道具では組めない）', ...at(solid[0]), lines: solid.map((i) => lines[i]) }); return; }
-    if (tocAt >= 0 && pi < tocAt) {
-      removed.push({ what: '目次より前の頁（扉の裏など。今の道具に置き場が無い）', ...at(solid[0]), lines: solid.map((i) => lines[i]) });
+    const solid = pg.filter((i) => !['blank', 'used'].includes(info[i].kind));
+    if (k === 'empty' || !solid.length) return;
+    if (k === 'title') {
+      removed.push({ what: '扉の字（道具が扉を出す）', ...at(solid[0]), lines: solid.map((i) => lines[i]) });
       return;
     }
-    if (leading.length) leading.push('［＃改ページ］');
+    if (k === 'toc') { removed.push({ what: '手打ちの目次（道具が目次を出す）', ...at(solid[0]), lines: solid.map((i) => lines[i]) }); return; }
+    const to = tocAt >= 0 && pi < tocAt ? frontPages : leading;
+    if (to.length) to.push('［＃改ページ］');
     for (const i of pg) {
-      if (info[i].kind === 'fig') removed.push({ what: '絵の注記（今の道具では組めない）', ...at(i) });
-      else leading.push(lines[i]);
+      if (info[i].kind === 'used') continue;
+      if (info[i].kind === 'fig') figures.push({ ...figOf(i), where: to === frontPages ? '扉と目次の間の頁' : '目次の後ろの前付け' });
+      to.push(lines[i]);
     }
   });
   const trim = (arr) => {
@@ -203,16 +229,18 @@ export function parseTateshiki(raw, opts = {}) {
     part.episodes.push({ title: '', keepHeading: false, body: leadBody, leading: true, src: null });
   }
   bounds.forEach((h, bi) => {
-    // 頭の前の区切り・絵（部の頭の絵は扉絵の手掛かり）
-    for (let i = h.regionStart; i < h.i; i++) {
-      if (info[i].kind === 'fig') removed.push({ what: partSet.has(h.i) ? `扉絵の注記（部「${h.text}」の頭。絵は今の道具では組めない）` : `絵の注記（話「${h.text}」の頭。絵は今の道具では組めない）`, ...at(i) });
-    }
+    // 頭の前の絵：部の頭の最初の絵は章扉の絵、話の頭の絵は原稿の頭に残す（紙面では題の行より前の、一頁まるごとの絵）
+    const headFigs = [];
+    for (let i = h.regionStart; i < h.i; i++) if (info[i].kind === 'fig') headFigs.push(i);
     if (partSet.has(h.i)) {
       // 最初の部の頭で、前付けの話しかまだ無ければ、その部に名前を付ける（前付けの話は部の頭に置く）
       if (part && part.title === null && part.episodes.every((e) => e.leading)) {
         part.title = h.text;
         part.head = h;
       } else part = newPart(h.text, h);
+      if (headFigs.length) part.cover = figOf(headFigs[0]);
+      // 二枚目からは、置き場が無いので外す（部の頭に絵が二枚続く形は、まだ見ていない）
+      for (const i of headFigs.slice(1)) removed.push({ what: `部「${h.text}」の頭の二枚目の絵（章扉は一枚だけ）`, ...at(i) });
       return;
     }
     if (!part) part = newPart(null, null);
@@ -221,8 +249,8 @@ export function parseTateshiki(raw, opts = {}) {
     const startAt = keep ? h.i - h.before : h.i + 1;
     const body = [];
     for (let i = startAt; i < end; i++) {
-      if (info[i].kind === 'fig') removed.push({ what: `絵の注記（話「${h.text}」の中。今の道具では組めない）`, ...at(i) });
-      else body.push(lines[i]);
+      if (info[i].kind === 'fig') figures.push({ ...figOf(i), where: `話「${h.text}」の中` });
+      body.push(lines[i]);
     }
     const prevHeadIsPart = bi > 0 && partSet.has(bounds[bi - 1].i) && bounds[bi - 1].next === h.i;
     // 頭の前の左右中央は、注記のまま残す見出しの時だけ写す
@@ -230,12 +258,17 @@ export function parseTateshiki(raw, opts = {}) {
       if (keep) body.unshift('［＃ページの左右中央］');
       else notes.push(`話「${h.text}」の題の頁は左右中央でしたが、ふつうの題の形で組むので外しました`);
     }
+    // 話の頭の絵（題の前）：原稿の頭に注記のまま置く（紙面では題の行より前に一頁）
+    const lead = headFigs.map((i) => {
+      figures.push({ ...figOf(i), where: `話「${h.text}」の頭（題の前）` });
+      return lines[i];
+    });
     part.episodes.push({
       title: h.text,
       keepHeading: keep,
       form: keep ? formText(h) : null,
       // 注記のまま残す見出しは、前の空行（紙面の前の空き）ごと残す
-      body: keep ? trimEnd(body) : trim(body),
+      body: [...lead, ...(keep ? trimEnd(body) : trim(body))],
       breaks: prevHeadIsPart || part.episodes.length === 0 ? null : h.breaks,
       src: h.i + 1,
     });
@@ -248,6 +281,7 @@ export function parseTateshiki(raw, opts = {}) {
   const between = parts.flatMap((p) => p.episodes.filter((e) => e.breaks));
   const brk = mostCommon(between.filter((e) => kindOf(e.breaks) !== 'hand'), (e) => kindOf(e.breaks));
   const episodeBreak = brk ? kindOf(brk.item.breaks) : 'page';
+  let handBlanks = 0;
   for (const e of between) {
     const k = kindOf(e.breaks);
     if (k === episodeBreak) continue;
@@ -255,6 +289,12 @@ export function parseTateshiki(raw, opts = {}) {
       // 決まりより強い区切り（改丁・改見開き）は、原稿の頭に注記のまま置く（紙面では題の前に効く）
       e.body.unshift(BREAK_NOTE[k]);
       notes.push(`話「${e.title}」の前は ${BREAK_NOTE[k]}（本の決まりは ${episodeBreak}）。原稿の頭に注記のまま置きました`);
+    } else if (k === 'hand' && episodeBreak === 'page' && e.breaks.every((b) => b === 'page')) {
+      // 手で入れた白頁：一つ目の区切りは本の決まり（改ページ）が受け持ち、二つ目からを原稿の頭に残す（組むと、その数だけ白頁になる）
+      const extra = e.breaks.length - 1;
+      e.body.unshift(...Array.from({ length: extra }, () => BREAK_NOTE.page));
+      handBlanks += extra;
+      notes.push(`話「${e.title}」の前は［＃改ページ］が ${e.breaks.length} つ続いていました（手で入れた白頁 ${extra} 枚）。二つ目からを原稿の頭に残し、白頁として組みます`);
     } else if (k === 'hand') {
       notes.push(`話「${e.title}」の前は区切りが ${e.breaks.length} つ続いていました（${e.breaks.map((b) => BREAK_NOTE[b]).join('')}。手で入れた白頁）。奇数・偶数のどちらに合わせたのかは取り込みでは決められないので、本の決まり（${episodeBreak}）で組みます`);
     } else {
@@ -280,6 +320,10 @@ export function parseTateshiki(raw, opts = {}) {
     partHeading: partForm ? { level: partForm.level, indent: partForm.indent, before: partForm.before, after: partForm.after } : null,
     episodeBreak,
     tocTitles,
+    titleImage,
+    frontPages: trim(frontPages),
+    figures,
+    handBlanks,
     removed,
     notes,
   };
@@ -341,7 +385,24 @@ export function importTateshiki(txtPath, shelfDir, opts = {}) {
     order.push({ part: id, episodes: eps });
   });
 
+  // 絵：本のフォルダの images/ に、注記のファイル名で置く（取り込みでは絵を写さない。どこにあるかは道具には分からない）
+  const img = (f) => `images/${path.basename(f.file)}`;
+  if (r.titleImage) book.titleImage = img(r.titleImage);
+  const covers = Object.fromEntries(r.parts.map((p, pi) => [`p${pi + 1}`, p.cover]).filter(([, c]) => c).map(([id, c]) => [id, img(c)]));
+  if (Object.keys(covers).length) book.partCovers = covers;
+  // 扉と目次の間の頁（扉の裏の注意書きなど）
+  if (r.frontPages.length) {
+    book.frontPages = ['front-1'];
+    files.push({ name: 'front-1', body: r.frontPages.join('\n') + '\n' });
+  }
+  const wanted = [...new Set([r.titleImage, ...r.parts.map((p) => p.cover), ...r.figures].filter(Boolean).map((f) => path.basename(f.file)))];
+  if (wanted.length) {
+    r.notes.push(`絵 ${wanted.length} 枚（扉 ${r.titleImage ? 1 : 0}・章扉 ${Object.keys(covers).length}・本文の中 ${new Set(r.figures.map((f) => f.file)).size}）を、本のフォルダの images/ に注記のファイル名で置いてください: ${wanted.join('、')}（無ければ、扉と章扉は字で、本文の中の絵は枠だけの頁で組みます）`);
+  }
+  if (r.frontPages.length) r.notes.push('目次より前の頁（扉の裏の注意書きなど）を manuscript/front-1.md に写し、扉と目次の間に組みます（本の設定 frontPages）');
+
   fs.mkdirSync(path.join(dir, 'manuscript'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'images'), { recursive: true });
   for (const f of files) fs.writeFileSync(path.join(dir, 'manuscript', `${f.name}.md`), f.body, { flag: 'wx' });
   fs.writeFileSync(path.join(dir, 'contents.json'), JSON.stringify(contents, null, 2) + '\n');
   fs.writeFileSync(path.join(dir, 'book.json'), JSON.stringify(book, null, 2) + '\n');
@@ -366,6 +427,14 @@ export function importTateshiki(txtPath, shelfDir, opts = {}) {
       })),
     })),
     tocTitles: r.tocTitles,
+    // 残した物：扉の絵・章扉の絵・本文の中の絵の注記（どれも本のフォルダの images/ で同じ名前の絵を探す）・扉と目次の間の頁・手で入れた白頁
+    kept: {
+      titleImage: r.titleImage ? { file: r.titleImage.file, caption: r.titleImage.caption, sourceLine: r.titleImage.line } : null,
+      partCovers: r.parts.map((p, pi) => (p.cover ? { part: `p${pi + 1}`, file: p.cover.file, caption: p.cover.caption, sourceLine: p.cover.line } : null)).filter(Boolean),
+      figures: r.figures.map((f) => ({ file: f.file, caption: f.caption, sourceLine: f.line, where: f.where })),
+      frontPages: r.frontPages.length ? { file: 'front-1', lines: r.frontPages } : null,
+      handBlankPages: r.handBlanks,
+    },
     removed: r.removed,
     notes: r.notes,
   };

@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { loadManuscripts, bodyToHtml } from './manuscript.js';
-import { computeLayout, printCss, epubCss, screenWebkitCss } from './layout.js';
-import { titlePageHtml, tocHtml, partCoverHtml, partBodyHtml } from './render.js';
+import { loadManuscripts, bodyToHtml, splitFrontmatter } from './manuscript.js';
+import { computeLayout, printCss, epubCss, screenWebkitCss, runningUses } from './layout.js';
+import { titlePageHtml, tocHtml, partCoverHtml, partBodyHtml, frontPageHtml, figurePageHtml } from './render.js';
 import { resolveSourceDir } from './source.js';
 import { applyContents } from './contents.js';
 import { planPart, fixedPartBodyHtml, planSummary, fitProblems } from './fixed.js';
@@ -69,8 +69,47 @@ export const hrefFor = (parts) => {
 };
 
 /**
+ * 絵の画素の横・縦を、ファイルの頭から読む（PNG・JPEG・GIF・WebP）。読めなければ null
+ */
+export function imageSize(buf) {
+  try {
+    if (buf.length > 24 && buf.readUInt32BE(0) === 0x89504e47) return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+    if (buf.length > 10 && buf.toString('latin1', 0, 4) === 'GIF8') return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) };
+    if (buf.length > 30 && buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') {
+      const kind = buf.toString('latin1', 12, 16);
+      if (kind === 'VP8X') return { width: 1 + buf.readUIntLE(24, 3), height: 1 + buf.readUIntLE(27, 3) };
+      if (kind === 'VP8L') { const b = buf.readUInt32LE(21); return { width: 1 + (b & 0x3fff), height: 1 + ((b >> 14) & 0x3fff) }; }
+      if (kind === 'VP8 ') return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+    }
+    if (buf.length > 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+      let i = 2;
+      while (i + 9 < buf.length) {
+        if (buf[i] !== 0xff) { i++; continue; }
+        const m = buf[i + 1];
+        if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7) || m === 0xff) { i += m === 0xff ? 1 : 2; continue; }
+        const len = buf.readUInt16BE(i + 2);
+        // SOF（DHT・JPG・DAC を除く C0〜CF）に大きさがある
+        if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return { width: buf.readUInt16BE(i + 7), height: buf.readUInt16BE(i + 5) };
+        i += 2 + len;
+      }
+    }
+  } catch { /* 読めない絵は大きさ無しで敷く */ }
+  return null;
+}
+
+/** 本のフォルダの絵の置き場（本文の中の絵の注記・取り込んだ本の扉と章扉の絵は、ここで注記のファイル名を探す） */
+export const IMAGES_DIR = 'images';
+
+/**
  * 原稿を読み、out/<本>/html/ に HTML、out/<本>/ に CSS を書く。
  * opts.source: "auto" | "copy" | "original"（原稿の写しと元のどちらから読むか）
+ *
+ * 絵（どれも HTML の横の images/ に写し、紙は頁の背景として縦横比を保って塗り足しまで敷く）：
+ *   扉の絵: 本の設定 titleImage（本のフォルダからの道筋）。無ければ今まで通り字の扉
+ *   章扉の絵: 部の設定 cover、または本の設定 partCovers: { 部のid: 道筋 }（目録で部を持つ本）
+ *   本文の中の絵: 原稿の［＃…（ファイル名、横W×縦H）入る］。本のフォルダの images/ に同じ名前の絵を探す
+ *   どれも、絵が見つからなければ組むのは止めずに知らせ（figure-missing）を出す。本文の絵の頁は枠とファイル名だけで置く
+ * 扉と目次の間の頁: 本の設定 frontPages: [原稿のファイル名（拡張子なし）, …]。原稿の場所から読む。扉の次の頁から（柱・ノンブルなし）
  */
 export function generate(book, opts = {}) {
   const warnings = [];
@@ -82,6 +121,10 @@ export function generate(book, opts = {}) {
   const htmlDir = path.join(outDir, 'html');
   const layout = computeLayout(book.layout);
   const hrefOf = hrefFor(parts);
+  // print-layout.css からの相対。CLI はテーマを「作業フォルダ/＜プロジェクトからの相対パス＞」に写し、
+  // entryContext の画像は作業フォルダの直下に写すので、その位置関係で書く
+  const cssUp = path.relative(path.relative(ROOT, outDir), '.').replace(/\\/g, '/');
+  const studioHref = (s) => `/b/${encodeURIComponent(book.slug)}/book/${s.split('/').map(encodeURIComponent).join('/')}`;
 
   // 折り返し：縦書きの本は道具が決める（既定）。横書き・--browser-lines はブラウザ任せ（理由を出す）
   const lineMode = lineModeOf(book, opts);
@@ -97,19 +140,69 @@ export function generate(book, opts = {}) {
     if (writeIfChanged(path.join(htmlDir, name), content)) written++;
   };
 
-  w('front-title.html', titlePageHtml(book));
+  // 頁いっぱいの絵を HTML の横（images/）へ写す。見つからなければ null（知らせは呼ぶ側）
+  const copyImage = (file) => {
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return null;
+    const buf = fs.readFileSync(file);
+    const s = `images/${path.basename(file)}`;
+    w(s, buf);
+    return { src: s, href: path.posix.join(cssUp, s), size: imageSize(buf) };
+  };
+  // 本文の中の絵の控え（ファイル名ごとに一つ。紙の頁の名前 kh-fig-<番号> を付ける）
+  const figures = new Map();
+  const figureOf = (fig) => {
+    const file = path.basename(fig.file);
+    if (!figures.has(file)) {
+      const img = copyImage(path.join(book.configDir, IMAGES_DIR, file));
+      if (!img) warn('figure-missing', `絵が見つかりません（本のフォルダの ${IMAGES_DIR}/${file}）。絵の頁は枠だけで組みます`);
+      figures.set(file, { cls: `kh-fig-${figures.size + 1}`, file, caption: fig.caption, exists: !!img, ...(img ?? {}) });
+    }
+    return figures.get(file);
+  };
+  const figureHtml = (fig, srcAt, o) => figurePageHtml(figureOf(fig), srcAt, o);
+  const flowFigure = (fig, mark) => figurePageHtml(figureOf(fig), (mark.match(/data-kh-src="([^"]*)"/) ?? [])[1], {});
+  const runningEpisode = runningUses(book, 'episode');
+
+  // 扉の絵
+  let titleImg = null;
+  if (book.titleImage) {
+    titleImg = copyImage(path.resolve(book.configDir, book.titleImage));
+    if (!titleImg) warn('figure-missing', `扉の絵が見つかりません（${book.titleImage}）。字の扉で組みます`);
+  }
+  w('front-title.html', titlePageHtml(book, titleImg?.src ?? null));
+
+  // 扉と目次の間の頁（扉の裏の注意書きなど）
+  const front = [];
+  for (const [k, name] of (Array.isArray(book.frontPages) ? book.frontPages : []).entries()) {
+    const file = path.join(src.dir, `${String(name).replace(/\.md$/i, '')}.md`);
+    if (!fs.existsSync(file)) { warn('missing-file', `扉と目次の間の頁の原稿が見つかりません: ${path.basename(file)}`); continue; }
+    const { body, bodyLine } = splitFrontmatter(fs.readFileSync(file, 'utf8'));
+    const fp = { id: `front-${k + 1}`, name: String(name).replace(/\.md$/i, ''), path: file, title: '', baseTitle: '', body, bodyLine, front: true };
+    const paragraphs = bodyToHtml(body, { blankLines: book.blankLines, combineMarks: book.combineMarks, srcId: fp.id, lineOffset: bodyLine, figure: flowFigure }, (kd, d) => warn(kd, `${fp.name}: ${d}`));
+    fp.href = `${fp.id}.html`;
+    w(fp.href, frontPageHtml(book, fp, paragraphs));
+    if (own) {
+      // 扉（奇数頁）の次から。柱・ノンブルは出さない（部の頁の型を持たない）
+      fp.fixedHref = `${fp.id}-fixed.html`;
+      const plan = planPart(book, layout, { id: fp.id, title: '', episodes: [fp] }, { partHeading: false });
+      w(fp.fixedHref, fixedPartBodyHtml(book, { id: fp.id, title: book.title }, plan, figureHtml, { extraClass: 'kh-front-page' }));
+    }
+    front.push(fp);
+  }
+
   w('front-toc.html', tocHtml(book, parts, hrefOf));
   for (const p of parts) {
     let coverSrc = null;
-    if (p.cover) {
-      const s = path.resolve(book.configDir, p.cover);
-      coverSrc = `images/${path.basename(s)}`;
-      w(coverSrc, fs.readFileSync(s));
-      p.coverSrc = coverSrc;
-      // print-layout.css からの相対。CLI はテーマを「作業フォルダ/＜プロジェクトからの相対パス＞」に写し、
-      // entryContext の画像は作業フォルダの直下に写すので、その位置関係で書く
-      const cssRel = path.relative(ROOT, outDir);
-      p.coverHref = path.posix.join(path.relative(cssRel, '.').replace(/\\/g, '/'), coverSrc);
+    const cover = p.cover ?? book.partCovers?.[p.id];
+    if (cover) {
+      const img = copyImage(path.resolve(book.configDir, cover));
+      if (!img) warn('figure-missing', `部「${p.title}」の章扉の絵が見つかりません（${cover}）。字の章扉で組みます`);
+      else {
+        coverSrc = img.src;
+        p.coverSrc = coverSrc;
+        p.coverHref = img.href;
+        p.coverSize = img.size;
+      }
     }
     w(hrefOf.part(p), partCoverHtml(book, p, coverSrc));
     const eps = p.episodes.map((ep) => {
@@ -118,6 +211,7 @@ export function generate(book, opts = {}) {
         combineMarks: book.combineMarks,
         srcId: ep.id,
         lineOffset: ep.bodyLine,
+        figure: flowFigure,
       }, (k, d) => warn(k, `${ep.name}: ${d}`));
       ep.paragraphs = paragraphs.length;
       return { ep, paragraphs };
@@ -128,18 +222,25 @@ export function generate(book, opts = {}) {
     // 自前の折り返し：行と頁を道具が決めた本文。紙と見開きの画面だけが使う（電子は今まで通りの段落）
     if (own) {
       // 編の本文は、奇数頁の章扉の次（偶数頁）から始まる。改丁・改見開きの白頁は、それを前提に道具が数える
-      const plan = planPart(book, layout, p);
-      w(hrefOf.fixed(p), fixedPartBodyHtml(book, p, plan));
+      const plan = planPart(book, layout, p, { runningEpisode });
+      w(hrefOf.fixed(p), fixedPartBodyHtml(book, p, plan, figureHtml));
       (plans ??= {})[p.id] = planSummary(plan);
       // 一話だけを組む時（--only 話id）は、その話だけの版も（1 頁目＝奇数頁から始まる）
-      for (const e of eps) if (e.ep.id === opts.only) w(hrefOf.singleFixed(e.ep), fixedPartBodyHtml(book, p, planPart(book, layout, { ...p, episodes: [e.ep] }, { partHeading: false, firstPageOdd: true })));
+      for (const e of eps) if (e.ep.id === opts.only) w(hrefOf.singleFixed(e.ep), fixedPartBodyHtml(book, p, planPart(book, layout, { ...p, episodes: [e.ep] }, { partHeading: false, firstPageOdd: true, runningEpisode }), figureHtml));
     }
   }
   if (plans) writeIfChanged(path.join(outDir, 'lines-plan.json'), JSON.stringify(plans));
-  w('../print-layout.css', printCss(layout, parts, book));
+  const figList = [...figures.values()].filter((f) => f.exists);
+  w('../print-layout.css', printCss(layout, parts, book, {
+    title: titleImg ? { href: titleImg.href, size: titleImg.size } : null,
+    figures: figList.map((f) => ({ cls: f.cls, href: f.href, size: f.size })),
+  }));
   w('../epub-layout.css', epubCss(layout, book));
   // 画面（studio）用: 絵の場所をサーバーの道筋（/b/<本のフォルダ名>/book/…）で書いた版
-  w('../studio-layout.css', printCss(layout, parts.map((p) => ({ ...p, coverHref: p.coverSrc ? `/b/${encodeURIComponent(book.slug)}/book/${p.coverSrc}` : null })), book));
+  w('../studio-layout.css', printCss(layout, parts.map((p) => ({ ...p, coverHref: p.coverSrc ? studioHref(p.coverSrc) : null })), book, {
+    title: titleImg ? { href: studioHref(titleImg.src), size: titleImg.size } : null,
+    figures: figList.map((f) => ({ cls: f.cls, href: studioHref(f.src), size: f.size })),
+  }));
   w('../studio-webkit.css', screenWebkitCss());
   // 今回作らなかった HTML（話の削除・改名の名残）を html/ から消す
   for (const f of fs.readdirSync(htmlDir)) {
@@ -151,6 +252,7 @@ export function generate(book, opts = {}) {
   let scope = 'all';
   let entries = [
     { path: 'front-title.html', title: book.title },
+    ...front.map((fp) => ({ path: fp.href, title: book.title })),
     { rel: 'contents', path: 'front-toc.html', title: book.tocTitle ?? '目次' },
   ];
   const partEntries = (p) => [
@@ -167,7 +269,9 @@ export function generate(book, opts = {}) {
     for (const p of parts) entries.push(...partEntries(p));
   }
 
-  return { parts, orderSource, warnings, outDir, htmlDir, layout, entries, scope, genMs, written, source: src, hrefOf, lineMode, ownLines: own };
+  // front: 扉と目次の間の頁（{ id, name, path, href, fixedHref? }。画面の前付けの並びは 扉 → これ → 目次）
+  // figures: 本文の中の絵（{ file, cls, exists, src? }）
+  return { parts, orderSource, warnings, outDir, htmlDir, layout, entries, scope, genMs, written, source: src, hrefOf, lineMode, ownLines: own, front, figures: [...figures.values()] };
 }
 
 /**
@@ -200,6 +304,7 @@ export function writeConfig(book, g, format) {
   const fixed = g.ownLines && format === 'pdf';
   if (fixed) themes.push(path.join(ROOT, 'themes', 'fixed-lines.css'));
   const toFixed = new Map([
+    ...(g.front ?? []).filter((fp) => fp.fixedHref).map((fp) => [fp.href, fp.fixedHref]),
     ...g.parts.map((p) => [g.hrefOf.body(p), g.hrefOf.fixed(p)]),
     ...g.parts.flatMap((p) => p.episodes).map((ep) => [g.hrefOf.single(ep), g.hrefOf.singleFixed(ep)]),
   ]);

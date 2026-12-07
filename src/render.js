@@ -2,6 +2,7 @@
 import { episodeTitleShown } from './fixed.js';
 import { escapeHtml } from './ruby.js';
 import { episodeBreakOf, breakClass } from './fixed.js';
+import { runningUses } from './layout.js';
 
 function page({ lang, title, htmlClass = '', bodyClass = '', body }) {
   return `<!DOCTYPE html>
@@ -17,16 +18,56 @@ ${body}
 `;
 }
 
-export function titlePageHtml(book) {
+/**
+ * 扉。imageSrc（本の設定 titleImage の絵を写した所。HTML からの道筋）があれば、絵の扉（紙は頁の背景に敷き、書名の字は隠す）
+ */
+export function titlePageHtml(book, imageSrc = null) {
+  const has = imageSrc ? ' has-image' : '';
   return page({
     lang: book.language,
     title: book.title,
-    htmlClass: 'kh-front kh-title-page',
-    body: `<section class="kh-title">
+    htmlClass: `kh-front kh-title-page${has}`,
+    body: `<section class="kh-title${has}">
 <h1 class="kh-book-title">${escapeHtml(book.title)}</h1>
-${book.author ? `<p class="kh-book-author">${escapeHtml(book.author)}</p>` : ''}
+${book.author ? `<p class="kh-book-author">${escapeHtml(book.author)}</p>` : ''}${imageSrc ? `\n<img class="kh-title-image" src="${escapeHtml(imageSrc)}" alt="${escapeHtml(book.title)}">` : ''}
 </section>`,
   });
+}
+
+/**
+ * 扉と目次の間に置く頁（本の設定 frontPages の原稿。扉の裏の注意書きなど）。柱・ノンブルは出さず、奇数・偶数に合わせない（扉の次の頁から）
+ * paragraphs: bodyToHtml の段落
+ */
+export function frontPageHtml(book, fp, paragraphs) {
+  return page({
+    lang: book.language,
+    title: book.title,
+    htmlClass: 'kh-front-page',
+    body: `<section class="kh-front-page" id="${escapeHtml(fp.id)}">
+${paragraphs.join('\n')}
+</section>`,
+  });
+}
+
+/**
+ * 絵の頁の HTML（本文の中の絵の注記）。
+ * reg: build.js の絵の控え { cls: 'kh-fig-<番号>', src: HTML からの道筋, exists, file, caption }
+ * src: 原稿の「話id:行」（data-kh-src）
+ * opts.fixed: 自前の折り返しの頁（.kh-pg）として。それ以外は電子とブラウザ任せの紙の <figure>
+ * 絵が無い時は、枠とファイル名だけの頁（組むのは止めない）
+ */
+export function figurePageHtml(reg, src, { fixed = false } = {}) {
+  const at = src ? ` data-kh-src="${escapeHtml(src)}"` : '';
+  const data = ` data-kh-fig="${escapeHtml(reg.file)}"`;
+  const missing = `<div class="kh-fig-frame"><p class="kh-fig-missing-name">絵がありません：${escapeHtml(reg.file)}</p></div>`;
+  if (fixed) {
+    return reg.exists
+      ? `<div class="kh-pg kh-pg-fig ${reg.cls}"${at}${data}>\n<p class="kh-ln kh-blank"></p>\n</div>`
+      : `<div class="kh-pg kh-pg-fig kh-fig-missing"${at}${data}>\n${missing}\n</div>`;
+  }
+  return reg.exists
+    ? `<figure class="kh-figure ${reg.cls}"${at}${data}><img class="kh-figure-image" src="${escapeHtml(reg.src)}" alt="${escapeHtml(reg.caption || '')}"></figure>`
+    : `<figure class="kh-figure kh-fig-missing"${at}${data}>${missing}</figure>`;
 }
 
 /** 目次。紙では編だけ（頁番号つき）、電子では話まで入れ子で見せる */
@@ -79,7 +120,9 @@ function episodeSection(book, ep, paragraphs, { separator }) {
   if (first >= 0) paras[first] = paras[first].replace(/^<p/, `<p data-kh-ep-start="${ep.id}"`);
   // 題の行を出すか：本の決まりで出す本でも、題を持たない話と、本文の頭が見出しの注記の話には出さない（自前の折り返しと同じ決まり）
   const showTitle = episodeTitleShown(book, ep);
-  return `<section class="kh-episode" id="ep-${ep.id}" aria-label="${escapeHtml(ep.title)}">
+  // 柱に話の題を出す本だけ（themes/print.css の string-set が拾う）
+  const run = runningUses(book, 'episode') ? ` data-kh-running="${escapeHtml(String(ep.title ?? ''))}"` : '';
+  return `<section class="kh-episode" id="ep-${ep.id}" aria-label="${escapeHtml(ep.title)}"${run}>
 ${separator ? `<p class="kh-separator" aria-hidden="true">${escapeHtml(separator)}</p>\n` : ''}${showTitle ? `<h2 class="kh-episode-title" data-kh-title="episode:${ep.id}">${escapeHtml(ep.title)}</h2>\n` : ''}${paras.join('\n')}
 </section>`;
 }

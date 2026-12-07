@@ -7,6 +7,7 @@ import { loadManuscripts, bodyToHtml } from './manuscript.js';
 import { computeLayout, printCss, epubCss, screenWebkitCss } from './layout.js';
 import { titlePageHtml, tocHtml, partCoverHtml, partBodyHtml } from './render.js';
 import { resolveSourceDir } from './source.js';
+import { applyContents } from './contents.js';
 import { planPart, fixedPartBodyHtml, planSummary, fitProblems } from './fixed.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -20,7 +21,8 @@ export function loadBook(arg) {
   book.configDir = path.dirname(file);
   book.slug = book.slug ?? path.basename(book.configDir);
   book.language ??= 'ja';
-  return book;
+  // 書名・部の名前の直し（目録 contents.json）を重ねる。話の題の直しは原稿を読む時に重ねる
+  return applyContents(book);
 }
 
 /** 中身が変わった時だけ書く（組み直しの差分を小さくするため） */

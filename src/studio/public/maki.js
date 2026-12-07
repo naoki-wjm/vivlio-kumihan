@@ -7,7 +7,7 @@
   // 本の住所の頭（/b/<本のフォルダ名>）
   const BASE = (location.pathname.match(/^\/b\/[^/]+/) ?? [''])[0];
   const ui = {
-    list: $('list'), listBody: $('list-body'), scroll: $('scroll'), sheet: $('sheet'), paper: $('paper'), marks: $('marks'),
+    list: $('list'), listBody: $('list-body'), scroll: $('scroll'), sheet: $('sheet'), paper: $('paper'), epHead: $('ep-head'), marks: $('marks'),
     title: $('ep-title'), saveState: $('save-state'), pos: $('pos'), total: $('total'),
     toList: $('to-list'), toSpread: $('to-spread'), rubyBtn: $('ruby-btn'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'),
     rubyBox: $('ruby-box'), rubyBase: $('ruby-base'), rubyText: $('ruby-text'), rubyOk: $('ruby-ok'), rubyRemove: $('ruby-remove'), rubyCancel: $('ruby-cancel'), rubyAdjust: $('ruby-adjust'),
@@ -385,6 +385,67 @@
     }
   }
 
+  // ---- 題（書名・部の名前・話の題）を直す。原稿ではなく、本の目録に控える。空にすると元の題へ戻る ----
+  // 題の行は字だけを打たせる（plaintext-only の無いブラウザでは、ふつうの編集にして字だけを読む）
+  const PLAIN = (() => {
+    const d = document.createElement('div');
+    try { d.contentEditable = 'plaintext-only'; } catch { return 'true'; }
+    return d.contentEditable === 'plaintext-only' ? 'plaintext-only' : 'true';
+  })();
+  const cleanTitle = (s) => String(s ?? '').replace(/[\r\n​]+/g, '').trim();
+
+  function showEpisodeTitle(title) {
+    ui.title.textContent = `${state.ep.partTitle}　${title}`;
+    document.title = `${title} ― ビブリオ組版`;
+  }
+
+  /** 題を一つ保存して、決まった題を返す（空で送ると元の題が返る）。失敗は上の帯に出す */
+  async function postTitle(kind, id, text) {
+    try {
+      const res = await fetch(`${BASE}/api/title`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind, id, text }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error ?? res.statusText);
+      ui.saveState.textContent = `題を保存 ${new Date().toLocaleTimeString().slice(0, 5)}`;
+      return j.title;
+    } catch (e) {
+      ui.saveState.textContent = `題を保存できません: ${e.message}`;
+      return null;
+    }
+  }
+
+  /** 一覧と帯が持っている題（本の中身の覚え）も合わせる */
+  function rememberTitle(kind, id, title) {
+    if (kind === 'book') { state.book.title = title; return; }
+    for (const p of state.book.parts) {
+      if (kind === 'part' && String(p.id) === String(id)) p.title = title;
+      const e = kind === 'episode' && p.episodes.find((x) => x.id === id);
+      if (e) e.title = title;
+    }
+  }
+
+  let headTimer = null;
+  let headComposing = false;
+  /** 話の頭の題の行を保存する。settle: 打ち終えた時（欄を出た時）は、決まった題を行にも出す */
+  async function saveHead(settle = false) {
+    clearTimeout(headTimer);
+    if (!state.ep || headComposing) return;
+    const id = state.ep.id;
+    const text = cleanTitle(ui.epHead.textContent);
+    if (text !== state.ep.title) {
+      const title = await postTitle('episode', id, text);
+      if (title == null || state.ep?.id !== id) return;
+      state.ep.title = title;
+      rememberTitle('episode', id, title);
+      showEpisodeTitle(title);
+    }
+    if (settle && state.ep?.id === id && cleanTitle(ui.epHead.textContent) !== state.ep.title) ui.epHead.textContent = state.ep.title;
+    if (settle) drawMarksSoon();
+  }
+
   // ---- 開く ----
   /** 段落の原稿での行（0 始まり、フロントマター込み。見開きの data-kh-src と同じ数え方）。紙面の今の中身から数える */
   function sourceLineOf(target) {
@@ -422,7 +483,7 @@
   }
 
   async function openEpisode(id, line = null) {
-    if (state.ep) await save();
+    if (state.ep) { await saveHead(true); await save(); }
     const r = await fetch(`${BASE}/api/episode?ep=${encodeURIComponent(id)}`).then((x) => x.json());
     state.ep = { id: r.ep, title: r.title, measured: r.measured };
     state.bodyLine = r.bodyLine;
@@ -455,8 +516,10 @@
       ui.paper.contentEditable = 'true';
       ui.saveState.textContent = '';
     }
-    ui.title.textContent = `${r.partTitle}　${r.title}`;
-    document.title = `${r.title} ― ビブリオ組版`;
+    state.ep.partTitle = r.partTitle;
+    showEpisodeTitle(r.title);
+    ui.epHead.textContent = r.title;
+    ui.epHead.contentEditable = PLAIN;
     ui.list.hidden = true;
     ui.scroll.hidden = false;
     ui.rubyBtn.disabled = false;
@@ -471,6 +534,7 @@
   /** 見開きで見る：今カーソルの居る段落（無ければ画面に見えている最初の段落）の、編と頁へ */
   async function goToSpread() {
     if (!state.ep) return;
+    await saveHead(true);
     await save();
     let p = state.currentP?.isConnected ? state.currentP : null;
     if (!p) {
@@ -482,7 +546,7 @@
   }
 
   async function showList() {
-    if (state.ep) await save();
+    if (state.ep) { await saveHead(true); await save(); }
     state.ep = null;
     ui.toSpread.hidden = true;
     hideRuby();
@@ -494,10 +558,35 @@
     ui.total.textContent = '';
     history.replaceState(null, '', location.pathname);
     const frag = document.createDocumentFragment();
+    // 書名と部の名前は、その場で打ち直せる（欄を出た時・Enter で保存）
+    const titleInput = (cls, kind, id, t, label) => {
+      const i = document.createElement('input');
+      i.type = 'text';
+      i.className = `t-edit ${cls}`;
+      i.value = t.title;
+      i.autocomplete = 'off';
+      i.enterKeyHint = 'done';
+      i.title = `${label}（空にすると元の「${t.baseTitle}」へ戻る）`;
+      i.setAttribute('aria-label', label);
+      i.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) i.blur(); });
+      i.addEventListener('change', async () => {
+        const title = await postTitle(kind, id, cleanTitle(i.value));
+        if (title == null) return;
+        rememberTitle(kind, id, title);
+        i.value = title;
+        if (kind === 'book') ui.title.textContent = title;
+      });
+      return i;
+    };
+    frag.append(titleInput('t-book', 'book', null, state.book, '書名'));
     for (const part of state.book.parts) {
-      const h = document.createElement('h2');
-      h.textContent = part.title;
-      frag.append(h);
+      if (part.canRename) {
+        frag.append(titleInput('t-part', 'part', part.id, part, '部の名前'));
+      } else {
+        const h = document.createElement('h2');
+        h.textContent = part.title;
+        frag.append(h);
+      }
       part.episodes.forEach((ep, i) => {
         const b = document.createElement('button');
         b.type = 'button';
@@ -880,11 +969,33 @@
   // トップ（本の一覧）へ戻る前に、打ちかけを保存しておく
   $('to-top').addEventListener('click', async (e) => {
     e.preventDefault();
-    if (state.ep) await save();
+    if (state.ep) { await saveHead(true); await save(); }
     location.href = '/';
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); });
-  addEventListener('pagehide', () => save());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { saveHead(); save(); } });
+  addEventListener('pagehide', () => { saveHead(); save(); });
+
+  // 話の頭の題の行：改行は入れさせない。手を止めて一拍か、行を出た時に保存（変換中は保存しない）
+  ui.epHead.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ui.epHead.blur(); }
+  });
+  ui.epHead.addEventListener('beforeinput', (e) => {
+    if (e.inputType.startsWith('format') || e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') e.preventDefault();
+  });
+  ui.epHead.addEventListener('paste', (e) => {
+    e.preventDefault();
+    document.execCommand('insertText', false, cleanTitle(e.clipboardData?.getData('text/plain')));
+  });
+  ui.epHead.addEventListener('compositionstart', () => { headComposing = true; clearTimeout(headTimer); });
+  ui.epHead.addEventListener('compositionend', () => { headComposing = false; headTimer = setTimeout(saveHead, SAVE_DELAY); });
+  ui.epHead.addEventListener('input', (e) => {
+    clearTimeout(headTimer);
+    drawMarksSoon(); // 題が折れて幅が変わると、紙面の線の位置も動く
+    if (e.isComposing || headComposing) return;
+    ui.saveState.textContent = '入力中…';
+    headTimer = setTimeout(saveHead, SAVE_DELAY);
+  });
+  ui.epHead.addEventListener('blur', () => saveHead(true));
 
   async function boot() {
     try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch { /* 無い時はそのまま */ }

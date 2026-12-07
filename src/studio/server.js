@@ -11,6 +11,7 @@ import { ROOT, now, sec, loadBook, generate, hrefFor, lineModeText } from '../bu
 import { loadManuscripts } from '../manuscript.js';
 import { copyDirOf, ensureCopy, replaceLines, readLines, readBody as readEpisodeBody, replaceBody } from '../source.js';
 import { rubyPadClass } from '../layout.js';
+import { readContentsAt, setTitle } from '../contents.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, 'public');
@@ -90,7 +91,8 @@ function listBooks(shelfDir) {
     if (!fs.existsSync(file)) continue;
     try {
       const b = JSON.parse(fs.readFileSync(file, 'utf8'));
-      out.push({ slug: d.name, title: b.title ?? d.name });
+      // 書名を直してあれば（目録 contents.json）、そちらを出す
+      out.push({ slug: d.name, title: readContentsAt(path.join(shelfDir, d.name)).title ?? b.title ?? d.name });
     } catch (e) {
       out.push({ slug: d.name, title: d.name, error: `本の設定が読めません: ${e.message}` });
     }
@@ -130,6 +132,7 @@ function openBook(book, { browserLines }) {
     return {
       slug: book.slug,
       title: book.title,
+      baseTitle: book.baseTitles.title,
       combineMarks: !!book.combineMarks,
       layout: {
         charsPerLine: g.layout.charsPerLine,
@@ -151,9 +154,12 @@ function openBook(book, { browserLines }) {
       parts: g.parts.map((p) => ({
         id: p.id,
         title: p.title,
+        baseTitle: book.baseTitles.parts[String(p.id)] ?? p.title,
+        // 部を分けていない本の部は書名そのものなので、名前は書名の側で直す
+        canRename: String(p.id) in book.baseTitles.parts,
         cover: `${base}/book/${h.part(p)}`,
         body: `${base}/book/${g.ownLines ? h.fixed(p) : h.body(p)}`,
-        episodes: p.episodes.map((ep) => ({ id: ep.id, title: ep.title })),
+        episodes: p.episodes.map((ep) => ({ id: ep.id, title: ep.title, baseTitle: ep.baseTitle })),
       })),
       source: { kind: g.source.kind, changedOriginals: report.filter((r) => r.status === 'original-changed').map((r) => r.name) },
     };
@@ -204,6 +210,33 @@ function openBook(book, { browserLines }) {
       g = generate(book, { source: 'copy', browserLines });
       console.log(`保存 ${book.slug} ${ep.id} 本文まるごと（${sec(now() - t0)}s）`);
       return sendJson(res, 200, { ok: true, body: r.body });
+    }
+    // 題を直す（書名・部の名前・話の題）。原稿にも本の設定にも書かず、目録（contents.json）に控える。空の題は元へ戻す
+    if (req.method === 'POST' && p === '/api/title') {
+      const body = JSON.parse(await readBody(req));
+      const t0 = now();
+      let key = null;
+      let base = book.baseTitles.title;
+      if (body.kind === 'part') {
+        const part = g.parts.find((x) => String(x.id) === String(body.id));
+        if (!part || !(String(part.id) in book.baseTitles.parts)) return sendJson(res, 404, { error: '部が見つかりません' });
+        key = String(part.id);
+        base = book.baseTitles.parts[key];
+      } else if (body.kind === 'episode') {
+        const ep = epById().get(body.id);
+        if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
+        key = ep.name;
+        base = ep.baseTitle;
+      } else if (body.kind !== 'book') {
+        return sendJson(res, 400, { error: '題の種類が分かりません' });
+      }
+      setTitle(book, body.kind, key, body.text, base);
+      g = generate(book, { source: 'copy', browserLines });
+      const title = body.kind === 'book' ? book.title
+        : body.kind === 'part' ? g.parts.find((x) => String(x.id) === key).title
+        : epById().get(body.id).title;
+      console.log('題 ' + book.slug + ' ' + body.kind + ' ' + (body.id ?? '') + '（' + sec(now() - t0) + 's）');
+      return sendJson(res, 200, { ok: true, title, baseTitle: base });
     }
     if (req.method === 'POST' && p === '/api/starts') {
       const body = JSON.parse(await readBody(req));

@@ -1,0 +1,53 @@
+// 目録（<本の設定フォルダ>/contents.json）：書名・部の名前・話の題の「直し」を控える所。
+// 原稿のファイル名と本の設定（book.json）は書き換えない。控えが無い題は、今まで通り設定とファイル名から決まる。
+// 形: { "title": "書名", "parts": { "<部の id>": "部の名前" }, "episodes": { "<原稿のファイル名（拡張子なし）>": "話の題" } }
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const contentsFileAt = (configDir) => path.join(configDir, 'contents.json');
+
+export function readContentsAt(configDir) {
+  try {
+    const c = JSON.parse(fs.readFileSync(contentsFileAt(configDir), 'utf8'));
+    return c && typeof c === 'object' ? c : {};
+  } catch {
+    return {};
+  }
+}
+
+const partKey = (p, i) => String(p.id ?? i);
+
+/** 目録の直しを本に重ねる（設定に書いてある元の題は book.baseTitles に取っておく）。何度呼んでもよい */
+export function applyContents(book) {
+  book.baseTitles ??= { title: book.title, parts: Object.fromEntries((book.parts ?? []).map((p, i) => [partKey(p, i), p.title])) };
+  const c = readContentsAt(book.configDir);
+  book.contents = c;
+  book.title = c.title ?? book.baseTitles.title;
+  (book.parts ?? []).forEach((p, i) => {
+    const k = partKey(p, i);
+    p.title = c.parts?.[k] ?? book.baseTitles.parts[k];
+  });
+  return book;
+}
+
+/**
+ * 題の直しを一つ控える。kind: 'book'｜'part'｜'episode'、key: 部の id か原稿のファイル名（'book' の時は使わない）。
+ * 空の題、または元と同じ題は「直しを外す」（控えから消す）
+ */
+export function setTitle(book, kind, key, text, base) {
+  const c = readContentsAt(book.configDir);
+  const t = String(text ?? '').replace(/[\r\n]+/g, '').trim();
+  const put = (obj, k) => {
+    if (!t || t === base) delete obj[k];
+    else obj[k] = t;
+  };
+  if (kind === 'book') put(c, 'title');
+  else if (kind === 'part') { c.parts ??= {}; put(c.parts, key); }
+  else if (kind === 'episode') { c.episodes ??= {}; put(c.episodes, key); }
+  else throw new Error(`題の種類が分かりません: ${kind}`);
+  for (const k of ['parts', 'episodes']) if (c[k] && !Object.keys(c[k]).length) delete c[k];
+  const file = contentsFileAt(book.configDir);
+  if (Object.keys(c).length) fs.writeFileSync(file, JSON.stringify(c, null, 2) + '\n');
+  else if (fs.existsSync(file)) fs.rmSync(file);
+  applyContents(book);
+}

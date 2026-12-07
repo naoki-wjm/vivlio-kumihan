@@ -138,7 +138,9 @@ export function loadManuscripts(book, warn, dir = book.source.dir) {
       ep.serial = ++serial;
       ep.id = `${String(pi + 1).padStart(2, '0')}-${String(ei + 1).padStart(2, '0')}`;
       const m = titleRe?.exec(ep.name);
-      ep.title = m ? m[1] : ep.name;
+      // 元の題（ファイル名から）と、目録に控えた直し
+      ep.baseTitle = m ? m[1] : ep.name;
+      ep.title = book.contents?.episodes?.[ep.name] ?? ep.baseTitle;
     }
   }
   return { parts, orderSource };

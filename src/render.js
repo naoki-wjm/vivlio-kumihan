@@ -63,7 +63,7 @@ export function partCoverHtml(book, part, coverSrc) {
     title: part.title,
     htmlClass: `kh-part-cover part-${part.id}${coverSrc ? ' has-image' : ''}`,
     body: `<section class="kh-part-cover part-${part.id}${coverSrc ? ' has-image' : ''}">
-<h1 class="kh-part-title">${escapeHtml(part.title)}</h1>
+<h1 class="kh-part-title" data-kh-title="part:${escapeHtml(String(part.id))}">${escapeHtml(part.title)}</h1>
 ${img}
 </section>`,
   });
@@ -76,7 +76,7 @@ function episodeSection(book, ep, paragraphs, { separator }) {
   if (first >= 0) paras[first] = paras[first].replace(/^<p/, `<p data-kh-ep-start="${ep.id}"`);
   const showTitle = book.showEpisodeTitles ?? true;
   return `<section class="kh-episode" id="ep-${ep.id}" aria-label="${escapeHtml(ep.title)}">
-${separator ? `<p class="kh-separator" aria-hidden="true">${escapeHtml(separator)}</p>\n` : ''}${showTitle ? `<h2 class="kh-episode-title">${escapeHtml(ep.title)}</h2>\n` : ''}${paras.join('\n')}
+${separator ? `<p class="kh-separator" aria-hidden="true">${escapeHtml(separator)}</p>\n` : ''}${showTitle ? `<h2 class="kh-episode-title" data-kh-title="episode:${ep.id}">${escapeHtml(ep.title)}</h2>\n` : ''}${paras.join('\n')}
 </section>`;
 }
 

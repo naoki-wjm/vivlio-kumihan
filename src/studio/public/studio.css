@@ -223,3 +223,10 @@ body.low #editor {
 [data-kh-src] {
   cursor: text;
 }
+/* 題（話の題・部の名前）も押すと直せる */
+[data-kh-title] {
+  cursor: text;
+}
+[data-kh-title].kh-sel {
+  background: rgba(255, 214, 0, 0.35);
+}

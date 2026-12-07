@@ -58,12 +58,12 @@ export function headingSpecs(book) {
 }
 
 /** 見出し一つぶんの行（前の空き・見出しの行・後ろの空き）。長い見出しは、その字の大きさで入る字数で折る */
-function headingItems(book, layout, text, spec) {
+function headingItems(book, layout, text, spec, ref) {
   const scale = headingScale(book, spec.level);
   const cells = Math.max(1, Math.floor(layout.charsPerLine / scale + 1e-6));
   const blanks = (n) => Array.from({ length: Math.max(0, n | 0) }, () => ({ kind: 'blank', keep: true }));
   const lines = breakParagraph('　'.repeat(Math.max(0, spec.indent | 0)) + text, cells, { combineMarks: book.combineMarks })
-    .map((l) => ({ kind: 'heading', level: spec.level, scale, tokens: l.tokens, hang: l.hang }));
+    .map((l) => ({ kind: 'heading', ref, level: spec.level, scale, tokens: l.tokens, hang: l.hang }));
   return [...blanks(spec.before), ...lines, ...blanks(spec.after)];
 }
 
@@ -84,8 +84,8 @@ export function planPart(book, layout, part, opts = {}) {
     }
     // 見出し：編の最初の話は「編の名前の行 → 話の題」。見出しと本文の一行目は同じ頁に置く（頁の終わりに見出しだけ残さない）
     const head = [
-      ...(i === 0 && specs.part && (opts.partHeading ?? true) ? headingItems(book, layout, part.title, specs.part) : []),
-      ...(specs.episode ? headingItems(book, layout, ep.title, specs.episode) : []),
+      ...(i === 0 && specs.part && (opts.partHeading ?? true) ? headingItems(book, layout, part.title, specs.part, 'part:' + part.id) : []),
+      ...(specs.episode ? headingItems(book, layout, ep.title, specs.episode, 'episode:' + ep.id) : []),
     ];
     if (head.length) {
       head[0].keepRun = head.length + 1;
@@ -182,7 +182,7 @@ export function fixedPartBodyHtml(book, part, plan) {
       if (it.kind === 'sep') return `<p class="kh-ln kh-separator" aria-hidden="true">${escapeHtml(it.text)}</p>`;
       if (it.kind === 'heading') {
         const size = it.scale !== 1 ? ` style="font-size: ${Number(it.scale.toFixed(4))}em"` : '';
-        return `<p class="kh-ln kh-hd kh-hd-${it.level}${it.hang ? ' kh-hang' : ''}" role="heading"${size}>${lineHtml(it.tokens)}</p>`;
+        return `<p class="kh-ln kh-hd kh-hd-${it.level}${it.hang ? ' kh-hang' : ''}" role="heading" data-kh-title="${escapeHtml(it.ref)}"${size}>${lineHtml(it.tokens)}</p>`;
       }
       const start = it.epStart ? ` id="ep-${it.ep}" data-kh-ep-start="${it.ep}"` : '';
       return `<p class="kh-ln${it.hang ? ' kh-hang' : ''}"${start} data-kh-src="${it.src}">${lineHtml(it.tokens)}</p>`;

@@ -261,3 +261,50 @@ a.button {
   text-decoration: none;
   touch-action: manipulation;
 }
+
+/* 話の頭の題の行（本文の右。打ち直せる。原稿ではなく本の目録に控える） */
+#ep-head {
+  font-family: var(--mincho);
+  line-height: var(--ratio);
+  inline-size: calc(var(--cpl) * 1em);
+  margin-block-end: calc(var(--ratio) * 1em);
+  padding-inline: 0 1.6em;
+  color: #1a1a1a;
+  caret-color: #c33;
+  outline: none;
+  white-space: pre-wrap;
+  /* 本文との境（題の行の左）に薄い線 */
+  border-block-end: 1px solid rgba(138, 127, 102, 0.45);
+}
+#ep-head:empty::before {
+  content: "（題）";
+  color: #aaa;
+}
+
+/* 話の一覧の、書名と部の名前（その場で打ち直せる） */
+#list input.t-edit {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px dashed #c9c3b5;
+  border-radius: 0;
+  padding: 4px 2px;
+}
+#list input.t-edit:focus {
+  outline: none;
+  border-bottom: 1px solid #8a7f66;
+  background: #fff;
+}
+#list input.t-book {
+  font-size: 17px;
+  margin: 12px 0 4px;
+}
+#list input.t-part {
+  font-size: 14px;
+  color: #666;
+  margin: 16px 0 6px;
+}

@@ -380,6 +380,11 @@
   function highlight() {
     for (const el of $('viewer').querySelectorAll('.kh-sel')) el.classList.remove('kh-sel');
     if (!state.sel) return;
+    if (state.sel.ref) {
+      // 題を直している時：その見出しの行（折れていれば全部）
+      for (const el of $('viewer').querySelectorAll(`[data-kh-title="${CSS.escape(state.sel.ref)}"]`)) el.classList.add('kh-sel');
+      return;
+    }
     for (const el of $('viewer').querySelectorAll('[data-kh-src]')) if (inSel(el)) el.classList.add('kh-sel');
   }
 
@@ -550,6 +555,59 @@
     if (state.mode === 'wide') ui.editor.focus();
   }
 
+  /** 今の題（書名・部の名前・話の題）と、直す前の元の題 */
+  function titleOf(kind, id) {
+    if (kind === 'book') return state.book;
+    for (const p of state.book.parts) {
+      if (kind === 'part' && String(p.id) === id) return p;
+      if (kind === 'episode') { const e = p.episodes.find((x) => x.id === id); if (e) return e; }
+    }
+    return null;
+  }
+
+  // ---- 見出しを開く：紙面の題（話の題・部の名前）を押すと、同じ欄で題を直す。原稿ではなく本の目録に控える ----
+  function openTitle(el) {
+    const ref = el.getAttribute('data-kh-title');
+    const [kind, id] = [ref.slice(0, ref.indexOf(':')), ref.slice(ref.indexOf(':') + 1)];
+    const t = titleOf(kind, id);
+    if (!t) return;
+    state.sel = { ref, kind, id, ep: kind === 'episode' ? id : null, start: -1, end: -1, opened: t.title, saved: t.title, base: t.baseTitle };
+    ui.head.textContent = `${kind === 'part' ? '部の名前' : '話の題'}（空にすると元の題「${t.baseTitle}」へ戻ります）`;
+    ui.editor.disabled = false;
+    ui.editor.value = t.title;
+    ui.revert.disabled = false;
+    ui.saveState.textContent = '';
+    ui.toMaki.hidden = true;
+    highlight();
+    state.stats = measure();
+    state.baseline = structuredClone(state.stats);
+    showNumbers();
+    if (state.mode === 'low') {
+      const side = el.closest('[data-vivliostyle-page-container]')?.getAttribute('data-vivliostyle-page-side');
+      document.body.classList.remove('panel-left', 'panel-right');
+      document.body.classList.add('panel-open', side === 'left' ? 'panel-right' : 'panel-left');
+    }
+    if (state.mode === 'wide') ui.editor.focus();
+  }
+
+  /** 題の保存（save の中から）。帯の編の名前も合わせる */
+  async function saveTitle(text) {
+    const s = state.sel;
+    const res = await fetch(`${BASE}/api/title`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: s.kind, id: s.id, text }),
+    });
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.error ?? res.statusText);
+    const t = titleOf(s.kind, s.id);
+    t.title = j.title;
+    if (s.kind === 'part') ui.part.options[state.book.parts.indexOf(t)].textContent = j.title;
+    // 空にして元へ戻した時は、欄にも元の題を出す（打っている最中でなければ）
+    if (j.title !== text.replace(/[\r\n]+/g, '').trim() && ui.editor.value === text) { ui.editor.value = j.title; text = j.title; }
+    s.saved = text;
+  }
+
   function schedule() {
     clearTimeout(state.timer);
     if (state.composing || !state.sel) return;
@@ -566,15 +624,19 @@
     const t0 = performance.now();
     ui.saveState.textContent = '保存して組み直し中…';
     try {
-      const res = await fetch(`${BASE}/api/para`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ep: state.sel.ep, start: state.sel.start, end: state.sel.end, expected: state.sel.saved, text }),
-      });
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error ?? res.statusText);
-      state.sel.end = j.end;
-      state.sel.saved = text;
+      if (state.sel.ref) {
+        await saveTitle(text);
+      } else {
+        const res = await fetch(`${BASE}/api/para`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ep: state.sel.ep, start: state.sel.start, end: state.sel.end, expected: state.sel.saved, text }),
+        });
+        const j = await res.json();
+        if (!res.ok) throw new Error(j.error ?? res.statusText);
+        state.sel.end = j.end;
+        state.sel.saved = text;
+      }
       const t1 = performance.now();
       await showPart(state.partIndex, { keep: true });
       const t2 = performance.now();
@@ -601,7 +663,9 @@
 
   $('viewer').addEventListener('click', (e) => {
     const el = e.target.closest?.('[data-kh-src]');
-    if (el && !state.busy) openPara(el);
+    if (el && !state.busy) return openPara(el);
+    const hd = e.target.closest?.('[data-kh-title]');
+    if (hd && !state.busy) openTitle(hd);
   });
   ui.panelClose.addEventListener('click', () => {
     ui.editor.blur();

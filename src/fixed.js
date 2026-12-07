@@ -1,6 +1,7 @@
 // 自前の折り返し（縦書きの本の既定。--browser-lines で今まで通りブラウザ任せ）：行の折れ目と頁の切れ目を道具が決め、組版（Vivliostyle）には並べさせるだけにする。
 //   - 折れ目は src/linebreak.js（升目きっちり・句読点と閉じ括弧の一字ぶら下げ・ルビの熟語は割らずに送る）
 //   - 頁は一頁の行数で道具が割る。話の区切り（追い込みの区切り記号と前後の空き行）・［＃改ページ］も道具が数える
+//   - 見出し（話の題・編の名前の行）は升目の一行に乗せる。字が大きくても行の太さは変えず、後ろの行の升は動かさない
 //   - 一行は一つの段落（<p class="kh-ln">）。改行させず（nowrap）、太さは行送りに固定。頁の頭で強制的に改ページ
 //   - ルビの読みは組みの外（絶対配置）に描き、升を動かさない。位置は字の大きさ（em）と行の真ん中だけで決め、書体の上下の高さに頼らない
 // 紙（PDF）と見開きの画面だけに使う。電子（EPUB）は読む側が字の大きさを変えるので、今まで通りの段落のまま。
@@ -35,25 +36,68 @@ export function fitProblems(layout) {
   return out;
 }
 
+// 見出しの三段と、字の大きさの倍率（本文の何倍か）。本の設定の headings で変えられる
+const HEADING_SCALE = { large: 1.5, medium: 1.2, small: 1 };
+export function headingScale(book, level) {
+  const n = Number(book.headings?.[level] ?? HEADING_SCALE[level]);
+  return n > 0 ? n : 1;
+}
+
+/**
+ * 見出しの形（本の設定から）。level: 段（large / medium / small）、indent: 字下げ（見出しの字で何字ぶん）、
+ * before / after: 前後に空ける行数。
+ *   話の題（episodeHeading）: 話の題を出す本（showEpisodeTitles が既定の true）だけ。既定は小見出し・字下げなし・後ろに一行
+ *   編の名前の行（partHeading）: 書いた本だけ。編の最初の話の題の前に置く。既定は中見出し
+ */
+export function headingSpecs(book) {
+  const spec = (v, base) => (v ? { ...base, ...(typeof v === 'object' ? v : {}) } : null);
+  return {
+    episode: spec((book.showEpisodeTitles ?? true) && (book.episodeHeading ?? true), { level: 'small', indent: 0, before: 0, after: 1 }),
+    part: spec(book.partHeading, { level: 'medium', indent: 0, before: 0, after: 0 }),
+  };
+}
+
+/** 見出し一つぶんの行（前の空き・見出しの行・後ろの空き）。長い見出しは、その字の大きさで入る字数で折る */
+function headingItems(book, layout, text, spec) {
+  const scale = headingScale(book, spec.level);
+  const cells = Math.max(1, Math.floor(layout.charsPerLine / scale + 1e-6));
+  const blanks = (n) => Array.from({ length: Math.max(0, n | 0) }, () => ({ kind: 'blank', keep: true }));
+  const lines = breakParagraph('　'.repeat(Math.max(0, spec.indent | 0)) + text, cells, { combineMarks: book.combineMarks })
+    .map((l) => ({ kind: 'heading', level: spec.level, scale, tokens: l.tokens, hang: l.hang }));
+  return [...blanks(spec.before), ...lines, ...blanks(spec.after)];
+}
+
 /**
  * 一編の本文を、行と頁に割る。
- * @returns {{ pages: object[][], warnings: string[] }}
- *   行: { kind: 'text'|'sep'|'blank', src?, ep?, epStart?, tokens?, hang? }
+ * @returns {{ pages: object[][] }}
+ *   行: { kind: 'text'|'sep'|'blank'|'heading', src?, ep?, epStart?, tokens?, hang?, level?, scale? }
+ * opts.partHeading: 編の名前の行を置くか（一話だけを組む時は置かない）
  */
-export function planPart(book, layout, part) {
+export function planPart(book, layout, part, opts = {}) {
   const runIn = (book.episodeBreak ?? 'page') === 'run-in';
+  const specs = headingSpecs(book);
   const items = [];
   part.episodes.forEach((ep, i) => {
     if (i > 0) {
       if (runIn) items.push({ kind: 'blank' }, { kind: 'sep', text: book.episodeSeparator ?? '＊' }, { kind: 'blank' });
       else items.push({ kind: 'break' });
     }
+    // 見出し：編の最初の話は「編の名前の行 → 話の題」。見出しと本文の一行目は同じ頁に置く（頁の終わりに見出しだけ残さない）
+    const head = [
+      ...(i === 0 && specs.part && (opts.partHeading ?? true) ? headingItems(book, layout, part.title, specs.part) : []),
+      ...(specs.episode ? headingItems(book, layout, ep.title, specs.episode) : []),
+    ];
+    if (head.length) {
+      head[0].keepRun = head.length + 1;
+      items.push(...head);
+    }
     let first = true;
     let pendingBlank = false;
     ep.body.split('\n').forEach((rawLine, li) => {
       const line = rawLine.replace(/[ \t\r]+$/, '');
       if (!line.trim()) {
-        pendingBlank = items.length > 0;
+        // 話の頭の空行（フロントマターの後ろなど）は数えない。空きは本文と本文の間だけ
+        pendingBlank = !first;
         return;
       }
       if (pendingBlank && book.blankLines === 'keep') items.push({ kind: 'blank', keep: true });
@@ -80,6 +124,8 @@ export function planPart(book, layout, part) {
       continue;
     }
     if (cur.length === L) { pages.push(cur); cur = []; }
+    // 見出しのかたまり（と本文の一行目）がこの頁の残りに入らなければ、次の頁から
+    if (it.keepRun && cur.length && it.keepRun <= L && cur.length + it.keepRun > L) { pages.push(cur); cur = []; }
     if (!cur.length && it.kind === 'blank' && !it.keep) continue;
     cur.push(it);
   }
@@ -134,6 +180,10 @@ export function fixedPartBodyHtml(book, part, plan) {
     const ls = lines.map((it) => {
       if (it.kind === 'blank') return '<p class="kh-ln kh-blank"></p>';
       if (it.kind === 'sep') return `<p class="kh-ln kh-separator" aria-hidden="true">${escapeHtml(it.text)}</p>`;
+      if (it.kind === 'heading') {
+        const size = it.scale !== 1 ? ` style="font-size: ${Number(it.scale.toFixed(4))}em"` : '';
+        return `<p class="kh-ln kh-hd kh-hd-${it.level}${it.hang ? ' kh-hang' : ''}" role="heading"${size}>${lineHtml(it.tokens)}</p>`;
+      }
       const start = it.epStart ? ` id="ep-${it.ep}" data-kh-ep-start="${it.ep}"` : '';
       return `<p class="kh-ln${it.hang ? ' kh-hang' : ''}"${start} data-kh-src="${it.src}">${lineHtml(it.tokens)}</p>`;
     });
@@ -160,6 +210,7 @@ export function planSummary(plan) {
   plan.pages.forEach((page, pi) => page.forEach((it, li) => {
     if (it.kind === 'text') lines.push({ page: pi, line: li + 1, src: it.src, text: it.tokens.map((t) => t.text).join(''), hang: it.hang });
     else if (it.kind === 'sep') lines.push({ page: pi, line: li + 1, src: 'sep', text: it.text });
+    else if (it.kind === 'heading') lines.push({ page: pi, line: li + 1, src: 'heading', text: it.tokens.map((t) => t.text).join('') });
   }));
   return { pageCount: plan.pages.length, lines };
 }

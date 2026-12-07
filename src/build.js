@@ -79,7 +79,7 @@ export function generate(book, opts = {}) {
   const layout = computeLayout(book.layout);
   const hrefOf = hrefFor(parts);
 
-  // 折り返し：縦書きの本は道具が決める（既定）。横書き・話の題を出す本・--browser-lines はブラウザ任せ（理由を出す）
+  // 折り返し：縦書きの本は道具が決める（既定）。横書き・--browser-lines はブラウザ任せ（理由を出す）
   const lineMode = lineModeOf(book, opts);
   const own = lineMode.mode === 'own';
   // 歯止め：一頁の行数ぶんの行・一行の字数が判型に入らない時は、崩れた頁を組まずに止まる
@@ -127,7 +127,7 @@ export function generate(book, opts = {}) {
       w(hrefOf.fixed(p), fixedPartBodyHtml(book, p, plan));
       (plans ??= {})[p.id] = planSummary(plan);
       // 一話だけを組む時（--only 話id）は、その話だけの版も
-      for (const e of eps) if (e.ep.id === opts.only) w(hrefOf.singleFixed(e.ep), fixedPartBodyHtml(book, p, planPart(book, layout, { ...p, episodes: [e.ep] })));
+      for (const e of eps) if (e.ep.id === opts.only) w(hrefOf.singleFixed(e.ep), fixedPartBodyHtml(book, p, planPart(book, layout, { ...p, episodes: [e.ep] }, { partHeading: false })));
     }
   }
   if (plans) writeIfChanged(path.join(outDir, 'lines-plan.json'), JSON.stringify(plans));
@@ -168,13 +168,12 @@ export function generate(book, opts = {}) {
 /**
  * 折り返しをどちらが決めるか。
  *   own: 道具（src/linebreak.js・src/fixed.js）が行と頁を決める。縦書きの本の既定
- *   browser: 今まで通りブラウザ（Vivliostyle）に任せる。横書きの本・話の題を出す本・--browser-lines の時
+ *   browser: 今まで通りブラウザ（Vivliostyle）に任せる。横書きの本・--browser-lines の時
  * @returns {{ mode: 'own'|'browser', reason: string, asked?: boolean }} reason は人に見せる理由（own の時は空）。asked は --browser-lines で選んだ時
  */
 export function lineModeOf(book, opts = {}) {
   if (opts.browserLines) return { mode: 'browser', reason: '--browser-lines が付いています', asked: true };
   if (!isVertical(book)) return { mode: 'browser', reason: '横書きの本は、折り返しをブラウザに任せます' };
-  if (book.showEpisodeTitles ?? true) return { mode: 'browser', reason: '話の題を出す本は、自前の折り返しでまだ組めません' };
   return { mode: 'own', reason: '' };
 }
 

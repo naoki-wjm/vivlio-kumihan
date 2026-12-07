@@ -14,6 +14,7 @@ const RUBY_RE = new RegExp(`[|｜]([^|｜《》\\n]+)《([^》\\n]*)》|([${HAN}
 const MARKS_RE = /(?<![！？!?])[！？!?]{2}(?![！？!?])/gu;
 const NOTE_RE = /［＃([^］]*)］/gu;
 const PAGE_BREAK = '\u0000';
+const VS_RE = /^[︀-️]$/u;
 
 // ぶら下げてよい字（句読点と閉じ括弧）
 export const HANG = new Set([...'、。，．」』）】〕〉》］｝”’']);
@@ -37,7 +38,12 @@ export function tokenize(line, { combineMarks = false } = {}) {
     parts.push([s.slice(last), false]);
     for (const [t, tcy] of parts) {
       if (tcy) tokens.push({ text: t.replace(/！/g, '!').replace(/？/g, '?'), width: 1, tcy: true });
-      else for (const c of t) tokens.push({ text: c, width: c === PAGE_BREAK ? 0 : 1 });
+      else for (const c of t) {
+        // 字の形を選ぶだけの見えない字（異体字セレクタ）は升を取らない。前の字に付ける
+        const prev = tokens.at(-1);
+        if (VS_RE.test(c) && prev && !prev.ruby && !prev.tcy && prev.text !== PAGE_BREAK) prev.text += c;
+        else tokens.push({ text: c, width: c === PAGE_BREAK ? 0 : 1 });
+      }
     }
   };
   let last = 0;

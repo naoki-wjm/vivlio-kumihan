@@ -27,6 +27,13 @@ const MARKS_RE = /(?<![！？!?])[！？!?]{2}(?![！？!?])/gu;
 const PAGE_BREAK = '\u0000';
 const VS_RE = /^[︀-️]$/u;
 
+// 半角の字（英数字・記号・半角の空白）。縦書きでは横に寝て並び、升の半分を取る
+const HALF_RE = /^[ -~]$/;
+/** 一字が取る升の数（全角は 1、半角は 0.5） */
+export const charWidth = (c) => (HALF_RE.test(c) ? 0.5 : 1);
+const isHalf = (t) => !t.ruby && !t.tcy && HALF_RE.test(t.text);
+const isHalfWord = (t) => isHalf(t) && t.text !== ' ';
+
 // ぶら下げてよい字（句読点と閉じ括弧）
 export const HANG = new Set([...'、。，．」』）】〕〉》］｝”’']);
 
@@ -77,7 +84,7 @@ export function tokenize(line, { combineMarks = false, keepNotes = false, warn =
     if (t.note === undefined || keepNotes) { out.push(t); continue; }
     if (t.note === '改ページ' || t.note === '改頁') { out.push({ text: PAGE_BREAK, width: 0 }); continue; }
     // 知らない注記は、今まで通り字として組む
-    for (const c of t.text) out.push(copyFlags(t, { text: c, width: 1 }));
+    for (const c of t.text) out.push(copyFlags(t, { text: c, width: charWidth(c) }));
   }
   return out;
 }
@@ -101,7 +108,7 @@ function scan(line, combineMarks, warn) {
         // 字の形を選ぶだけの見えない字（異体字セレクタ）は升を取らない。前の字に付ける
         const prev = tokens.at(-1);
         if (VS_RE.test(c) && prev && !prev.ruby && !prev.tcy && prev.note === undefined && prev.star === undefined && prev.text !== PAGE_BREAK) prev.text += c;
-        else tokens.push({ text: c, width: c === PAGE_BREAK ? 0 : 1 });
+        else tokens.push({ text: c, width: c === PAGE_BREAK ? 0 : charWidth(c) });
       }
     }
   };
@@ -171,7 +178,7 @@ function resolveStars(raw) {
   const out = [];
   for (const t of raw) {
     if (t.star === undefined) { out.push(t); continue; }
-    for (let k = 0; k < t.left; k++) out.push(copyFlags(t, { text: '*', width: 1 }));
+    for (let k = 0; k < t.left; k++) out.push(copyFlags(t, { text: '*', width: charWidth('*') }));
   }
   return out;
 }
@@ -281,14 +288,24 @@ export function breakTokens(tokens, charsPerLine) {
       continue;
     }
     // 入りきらない。句読点・閉じ括弧なら、この行の末にぶら下げる（一字だけ）
-    if (!t.ruby && !t.tcy && HANG.has(t.text) && used === charsPerLine && !cur.at(-1).hung) {
+    // （半角の字が混じると升が半端になる。全角の一字ぶんの空きが無ければ「入りきらない」）
+    if (!t.ruby && !t.tcy && HANG.has(t.text) && used > charsPerLine - 1 && !cur.at(-1).hung) {
       cur.push({ ...t, hung: true });
       flush(true);
       continue;
     }
+    // 行末の半角の空白は、行に残す（次の行の頭に空白を回さない）
+    if (isHalf(t) && t.text === ' ') { cur.push(t); used += t.width; continue; }
+    // 半角の語（英単語・URL）は途中で割らず、語ごと次の行へ送る。行まるごとが一語なら、入る所で割る
+    let carry = [];
+    if (isHalfWord(t)) {
+      let k = cur.length;
+      while (k > 0 && isHalfWord(cur[k - 1])) k--;
+      if (k > 0 && k < cur.length) carry = cur.splice(k);
+    }
     flush();
-    cur.push(t);
-    used = t.width;
+    cur.push(...carry, t);
+    used = cur.reduce((s, x) => s + x.width, 0);
   }
   if (cur.length) flush();
   return lines;

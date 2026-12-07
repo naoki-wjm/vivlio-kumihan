@@ -4,7 +4,7 @@
 //   - カーソルは「段落の頭から何字目か」で覚え、折り直した後に同じ所へ戻す
 // 本が自前の折り返しで組む時（縦書きで、話の題を出さない本。/api/book の lines が 'own'）だけ働く。
 // 住所に ?lines=browser を付けると読まれず、今まで通りブラウザが折る（昔の ?lines=tool は、付けていないのと同じ）。
-import { breakTokens } from '/lib/linebreak.js';
+import { breakTokens, charWidth } from '/lib/linebreak.js';
 
 const IDLE = 600;
 const state = window.__maki;
@@ -37,7 +37,7 @@ function tokensOf(p) {
         for (let k = 0; k < n.data.length; k++) {
           const c = n.data[k];
           if (c === '​') continue;
-          out.push({ text: c, width: 1, node: n, offset: k });
+          out.push({ text: c, width: charWidth(c), node: n, offset: k });
         }
       } else if (n.nodeType === 1) {
         if (isBrk(n) || n.tagName === 'BR' || n.classList.contains('mk')) continue; // 斜体・太字の記号の印は升を取らない

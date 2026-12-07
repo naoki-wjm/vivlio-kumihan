@@ -73,6 +73,33 @@ export function headingSpecs(book) {
   };
 }
 
+/**
+ * 話の題の行を紙面に出すか。出さないのは、題の行を出さない本（showEpisodeTitles: false）と、
+ *   - 題が空の話（目録の題が ""。扉の後ろの注意書きのような、題の無い前付けの話）
+ *   - 原稿が自分で見出しを持つ話（本文の頭が、空行と区切りの注記を飛ばして、見出しの注記の行。あとがき等の形の違う見出し）。題が二重に出ないように
+ */
+export function episodeTitleShown(book, ep) {
+  if (!headingSpecs(book).episode) return false;
+  if (String(ep.title ?? '') === '') return false;
+  return !startsWithHeadingNote(ep.body);
+}
+
+function startsWithHeadingNote(body) {
+  for (const raw of String(body ?? '').split('\n')) {
+    const line = raw.replace(/[ \t\r]+$/, '');
+    if (!line.trim() || LEAD_NOTE.test(line.trim())) continue;
+    const hd = line.match(NOTE_HEADING);
+    return !!hd && plainRuby(hd[2].trim()) === hd[3];
+  }
+  return false;
+}
+
+// 話の頭に置ける、区切りと左右中央だけの行
+const LEAD_NOTE = /^(［＃(改ページ|改頁|改丁|改見開き|ページの左右中央)］)+$/u;
+const LEAD_BREAK = /^(［＃(改ページ|改頁|改丁|改見開き)］)+$/u;
+const RUBY_PLAIN = /[|｜]([^|｜《》\n]+)《[^》\n]*》|([\p{Script=Han}々〆〇ヶヵ]+)《[^》\n]*》/gu;
+const plainRuby = (s) => s.replace(RUBY_PLAIN, (_, a, b) => a ?? b);
+
 /** 見出し一つぶんの行（前の空き・見出しの行・後ろの空き）。長い見出しは、その字の大きさで入る字数で折る */
 const keepBlanks = (n) => Array.from({ length: Math.max(0, n | 0) }, () => ({ kind: 'blank', keep: true }));
 
@@ -94,7 +121,8 @@ function headingItems(book, layout, text, spec, ref, extra = {}) {
  *   一話だけを組む時（--only 話id）は、その話が 1 頁目から始まるので奇数頁
  *
  * 本文の中の注記（青空文庫式）：
- *   ［＃改ページ］［＃改丁］［＃改見開き］: 区切り（改丁は次の奇数頁、改見開きは次の偶数頁から。間に白頁を入れる）
+ *   ［＃改ページ］［＃改丁］［＃改見開き］: 区切り（改丁は次の奇数頁、改見開きは次の偶数頁から。間に白頁を入れる）。
+ *     話の本文の頭（空行だけを挟んで）にある物は、話の題の行より前に効く（本の決まりより強い区切りを、話ごとに置く時）
  *   ［＃ページの左右中央］: その頁の行を、頁の左右の真ん中に寄せる
  *   ［＃「…」は大見出し／中見出し／小見出し］: その一行を見出しの行にする。字下げは行頭の全角空白の数（見出しの字で数える）、
  *     前後の空きは原稿の見出しの前後にある空行の数のまま（blankLines に依らず、話の頭でも数える）
@@ -104,26 +132,38 @@ export function planPart(book, layout, part, opts = {}) {
   const runIn = brk === 'run-in';
   const specs = headingSpecs(book);
   const items = [];
+  // 編の名前の行は、編の中で最初に題の行を出す話の前に置く（題の無い前付けの話の後ろ）。どの話も題の行を出さなければ最初の話の前
+  const shown = part.episodes.map((ep) => episodeTitleShown(book, ep));
+  const partAt = Math.max(0, shown.indexOf(true));
   part.episodes.forEach((ep, i) => {
     if (i > 0) {
       if (runIn) items.push({ kind: 'blank' }, { kind: 'sep', text: book.episodeSeparator ?? '＊' }, { kind: 'blank' });
       else items.push({ kind: 'break', to: brk });
     }
+    const lines = ep.body.split('\n').map((l) => l.replace(/[ \t\r]+$/, ''));
+    // 本文の頭の区切りの注記（本の決まりより強い改丁・改見開き）は、題の行より前に効かせる
+    let lead = 0;
+    for (let k = 0; k < lines.length; k++) {
+      if (!lines[k].trim()) continue;
+      if (!LEAD_BREAK.test(lines[k].trim())) break;
+      for (const m of lines[k].matchAll(new RegExp(NOTE_BREAK, 'gu'))) items.push({ kind: 'break', to: BREAK_TO[m[1]] });
+      lead = k + 1;
+    }
     // 見出し：編の最初の話は「編の名前の行 → 話の題」。見出しと本文の一行目は同じ頁に置く（頁の終わりに見出しだけ残さない）
     const head = [
-      ...(i === 0 && specs.part && (opts.partHeading ?? true) ? headingItems(book, layout, part.title, specs.part, 'part:' + part.id) : []),
-      ...(specs.episode ? headingItems(book, layout, ep.title, specs.episode, 'episode:' + ep.id) : []),
+      ...(i === partAt && specs.part && (opts.partHeading ?? true) ? headingItems(book, layout, part.title, specs.part, 'part:' + part.id) : []),
+      ...(shown[i] ? headingItems(book, layout, ep.title, specs.episode, 'episode:' + ep.id) : []),
     ];
     if (head.length) {
       head[0].keepRun = head.length + 1;
       items.push(...head);
     }
-    const lines = ep.body.split('\n').map((l) => l.replace(/[ \t\r]+$/, ''));
     const blanksAfter = (li) => { let n = 0; while (li + 1 + n < lines.length && !lines[li + 1 + n].trim()) n++; return n; };
     let first = true; // 話の本文の一行目がまだ
     let blanks = 0; // 直前に続いた空行の数
     let afterHeading = false; // 直前が見出しの注記の行
     lines.forEach((line, li) => {
+      if (li < lead) return;
       if (!line.trim()) { blanks++; return; }
       let run = blanks;
       blanks = 0;

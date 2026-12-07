@@ -594,7 +594,9 @@
     const t = titleOf(kind, id);
     if (!t) return;
     state.sel = { ref, kind, id, ep: kind === 'episode' ? id : null, start: -1, end: -1, opened: t.title, saved: t.title, base: t.baseTitle };
-    ui.head.textContent = `${{ book: '書名', part: '部の名前' }[kind] ?? '話の題'}（空にすると元の題「${t.baseTitle}」へ戻ります）`;
+    // 工房で作った本の話は、空にすると「題を持たない話」になる（紙面に題の行を出さない）。他は元の題へ戻る
+    const emptyMeans = kind === 'episode' && state.book.native ? '空にすると、この話は題の行を出しません' : `空にすると元の題「${t.baseTitle}」へ戻ります`;
+    ui.head.textContent = `${{ book: '書名', part: '部の名前' }[kind] ?? '話の題'}（${emptyMeans}）`;
     ui.editor.disabled = false;
     ui.editor.value = t.title;
     ui.revert.disabled = false;

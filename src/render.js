@@ -1,4 +1,5 @@
 // 組版に渡す HTML を作る。CSS はここでは書かず、Vivliostyle の theme で後から足す。
+import { episodeTitleShown } from './fixed.js';
 import { escapeHtml } from './ruby.js';
 import { episodeBreakOf, breakClass } from './fixed.js';
 
@@ -33,6 +34,7 @@ export function tocHtml(book, parts, hrefOf) {
   const items = parts
     .map((p) => {
       const eps = p.episodes
+        .filter((ep) => String(ep.title ?? '') !== '') // 題を持たない話（前付けの頁など）は目次に出さない
         .map((ep) => `<li class="kh-toc-episode"><a href="${hrefOf.episode(ep)}">${escapeHtml(ep.title)}</a></li>`)
         .join('\n');
       return `<li class="kh-toc-part"><a href="${hrefOf.part(p)}">${escapeHtml(p.title)}</a>
@@ -75,7 +77,8 @@ function episodeSection(book, ep, paragraphs, { separator }) {
   const paras = [...paragraphs];
   const first = paras.findIndex((p) => /^<p[ >]/.test(p) && !p.startsWith('<p class="blank"'));
   if (first >= 0) paras[first] = paras[first].replace(/^<p/, `<p data-kh-ep-start="${ep.id}"`);
-  const showTitle = book.showEpisodeTitles ?? true;
+  // 題の行を出すか：本の決まりで出す本でも、題を持たない話と、本文の頭が見出しの注記の話には出さない（自前の折り返しと同じ決まり）
+  const showTitle = episodeTitleShown(book, ep);
   return `<section class="kh-episode" id="ep-${ep.id}" aria-label="${escapeHtml(ep.title)}">
 ${separator ? `<p class="kh-separator" aria-hidden="true">${escapeHtml(separator)}</p>\n` : ''}${showTitle ? `<h2 class="kh-episode-title" data-kh-title="episode:${ep.id}">${escapeHtml(ep.title)}</h2>\n` : ''}${paras.join('\n')}
 </section>`;

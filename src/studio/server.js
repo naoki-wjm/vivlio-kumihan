@@ -11,7 +11,9 @@ import { ROOT, now, sec, loadBook, generate, hrefFor, lineModeText } from '../bu
 import { loadManuscripts } from '../manuscript.js';
 import { copyDirOf, ensureCopy, replaceLines, readLines, readBody as readEpisodeBody, replaceBody } from '../source.js';
 import { rubyPadClass } from '../layout.js';
+import { episodeTitleShown } from '../fixed.js';
 import { readContentsAt, setTitle } from '../contents.js';
+import { exportForVault } from '../export.js';
 import { listTemplates, createBook, addEpisode, addPart } from '../newbook.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -162,7 +164,8 @@ function openBook(book, { browserLines }) {
         canRename: String(p.id) in book.baseTitles.parts,
         cover: `${base}/book/${h.part(p)}`,
         body: `${base}/book/${g.ownLines ? h.fixed(p) : h.body(p)}`,
-        episodes: p.episodes.map((ep) => ({ id: ep.id, title: ep.title, baseTitle: ep.baseTitle })),
+        // inBody：題が本文の頭の見出しの注記として書いてある話（あとがき等）。巻物は題の行を重ねて出さない
+        episodes: p.episodes.map((ep) => ({ id: ep.id, title: ep.title, baseTitle: ep.baseTitle, inBody: (book.showEpisodeTitles ?? true) && String(ep.title ?? '') !== '' && !episodeTitleShown(book, ep) })),
       })),
       source: { kind: g.source.kind, changedOriginals: report.filter((r) => r.status === 'original-changed').map((r) => r.name) },
     };
@@ -213,6 +216,16 @@ function openBook(book, { browserLines }) {
       g = generate(book, { source: 'copy', browserLines });
       console.log(`保存 ${book.slug} ${ep.id} 本文まるごと（${sec(now() - t0)}s）`);
       return sendJson(res, 200, { ok: true, body: r.body });
+    }
+    // 保管庫へ持って行く形で書き出す（工房で作った本だけ。out の中に書くだけで、保管庫には書かない）
+    if (req.method === 'POST' && p === '/api/export') {
+      try {
+        const r = exportForVault(book, { source: 'copy' });
+        console.log('書き出し ' + book.slug + ' → ' + r.dir);
+        return sendJson(res, 200, { ok: true, dir: r.dir, count: r.files.length, notes: r.notes });
+      } catch (e) {
+        return sendJson(res, 400, { error: String(e.message ?? e) });
+      }
     }
     // 話・部を足す（工房で作った本だけ）。空の原稿を一つ作り、目録の並びの終わりに入れる
     if (req.method === 'POST' && (p === '/api/episodes' || p === '/api/parts')) {

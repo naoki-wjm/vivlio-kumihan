@@ -41,7 +41,7 @@ export function applyContents(book) {
 
 /**
  * 題の直しを一つ控える。kind: 'book'｜'part'｜'episode'、key: 部の id か原稿のファイル名（'book' の時は使わない）。
- * 空の題、または元と同じ題は「直しを外す」（控えから消す）
+ * 空の題、または元と同じ題は「直しを外す」（控えから消す）。工房で作った本の話だけは、空の題を「題を持たない話」として控える
  */
 export function setTitle(book, kind, key, text, base) {
   const c = readContentsAt(book.configDir);
@@ -50,9 +50,11 @@ export function setTitle(book, kind, key, text, base) {
     if (!t || t === base) delete obj[k];
     else obj[k] = t;
   };
+  // 工房で作った本の話は、元の題（ファイル名から）を持たない。空にしたら「題を持たない話」として控える（紙面に題の行を出さない）
+  const native = Array.isArray(c.order);
   if (kind === 'book') put(c, 'title');
   else if (kind === 'part') { c.parts ??= {}; put(c.parts, key); }
-  else if (kind === 'episode') { c.episodes ??= {}; put(c.episodes, key); }
+  else if (kind === 'episode') { c.episodes ??= {}; if (native && !t) c.episodes[key] = ''; else put(c.episodes, key); }
   else throw new Error(`題の種類が分かりません: ${kind}`);
   for (const k of ['parts', 'episodes']) if (c[k] && !Object.keys(c[k]).length) delete c[k];
   const file = contentsFileAt(book.configDir);

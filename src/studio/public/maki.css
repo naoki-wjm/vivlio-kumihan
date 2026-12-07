@@ -277,7 +277,7 @@ a.button {
   border-block-end: 1px solid rgba(138, 127, 102, 0.45);
 }
 #ep-head:empty::before {
-  content: "（題）";
+  content: "（題なし）";
   color: #aaa;
 }
 
@@ -317,4 +317,18 @@ a.button {
 }
 #list button.add-part {
   margin-top: 20px;
+}
+#list button.export {
+  margin-top: 28px;
+}
+#list .export-note {
+  margin: 6px 2px 0;
+  font-size: 12px;
+  color: #666;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}
+#ep-head[hidden] {
+  display: none;
 }

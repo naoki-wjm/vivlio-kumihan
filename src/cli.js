@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // vivlio-kumihan の入口。
 //   node src/cli.js <本の設定フォルダ or book.json> [--format pdf,epub] [--only <編id|話id>] [--parallel]
-//                   [--source auto|copy|original] [--html-only] [--inspect] [--studio [--port 13300]]
+//                   [--source auto|copy|original] [--html-only] [--inspect] [--export] [--studio [--port 13300]]
+//   node src/cli.js --import <縦式が書き出した一枚.txt> --slug <本のフォルダ名> [--title 書名] [--template tate-a6] [--like <版面を借りる本>] [本棚]
 //                   [--browser-lines]（折り返しを今まで通りブラウザに任せる。縦書きの本は、付けなければ道具が行と頁を決める）
 // 例: node src/cli.js books-local/mybook --only 01-03
 //     node src/cli.js --studio            （books-local の本を並べたトップが開く。本の設定フォルダを渡しても、その親の本棚を出す）
@@ -10,7 +11,7 @@ import path from 'node:path';
 import { ROOT, now, sec, loadBook, findBrowser, generate, writeConfig, runVivliostyle, lineModeText } from './build.js';
 import { inspectLayout } from './inspect.js';
 
-const USAGE = '使い方: node src/cli.js <本の設定フォルダ> [--format pdf,epub] [--only <編id|話id>] [--parallel] [--source auto|copy|original] [--html-only] [--inspect] [--studio [--port N]] [--browser-lines]';
+const USAGE = '使い方: node src/cli.js <本の設定フォルダ> [--format pdf,epub] [--only <編id|話id>] [--parallel] [--source auto|copy|original] [--html-only] [--inspect] [--export] [--studio [--port N]] [--browser-lines]';
 
 function parseArgs(argv) {
   const opts = { formats: ['pdf', 'epub'], only: null, htmlOnly: false, book: null, parallel: false, source: 'auto', port: 13300 };
@@ -22,6 +23,12 @@ function parseArgs(argv) {
     else if (a === '--parallel') opts.parallel = true;
     else if (a === '--inspect') opts.inspect = true;
     else if (a === '--studio') opts.studio = true;
+    else if (a === '--export') opts.export = true;
+    else if (a === '--import') opts.import = argv[++i];
+    else if (a === '--slug') opts.slug = argv[++i];
+    else if (a === '--title') opts.title = argv[++i];
+    else if (a === '--template') opts.template = argv[++i];
+    else if (a === '--like') opts.like = argv[++i];
     else if (a === '--browser-lines') opts.browserLines = true;
     else if (a === '--trial-lines') { /* 昔の印（試しの組み方）。今は既定なので何もしない */ }
     else if (a === '--port') opts.port = Number(argv[++i]);
@@ -55,9 +62,28 @@ function printSummary(g) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  if (opts.help || (!opts.book && !opts.studio)) {
+  if (opts.help || (!opts.book && !opts.studio && !opts.import)) {
     console.log(USAGE);
     process.exit(opts.help ? 0 : 1);
+  }
+
+  if (opts.import) {
+    // 縦式（iOS の縦書きアプリ）が書き出した一冊一枚のテキストを、工房の本として本棚に取り込む。版面の数字は --like の本から借りられる
+    if (!opts.slug) throw new Error('--slug <本のフォルダ名> を付けてください');
+    const shelf = opts.book ? path.resolve(opts.book) : path.join(ROOT, 'books-local');
+    const over = {};
+    if (opts.like) {
+      const b = JSON.parse(fs.readFileSync(path.join(path.resolve(opts.like), 'book.json'), 'utf8'));
+      for (const k of ['author', 'layout', 'headings', 'combineMarks', 'fontFamily', 'runningSeparator', 'reference']) if (b[k] !== undefined) over[k] = b[k];
+    }
+    const { importTateshiki } = await import('./tateshiki.js');
+    const { dir, report } = importTateshiki(path.resolve(opts.import), shelf, { slug: opts.slug, title: opts.title, template: opts.template, book: over });
+    console.log('取り込みました: ' + dir);
+    console.log('  書名: ' + report.title + '／話の間: ' + report.episodeBreak + '／題の形: ' + JSON.stringify(report.episodeHeading));
+    for (const p of report.parts) console.log('  部「' + p.title + '」 ' + p.episodes.length + ' 話');
+    console.log('  外した物 ' + report.removed.length + ' 件・知らせ ' + report.notes.length + ' 件（控えは本のフォルダの tateshiki-import.json）');
+    for (const n of report.notes) console.log('  知らせ: ' + n);
+    return;
   }
 
   if (opts.studio) {
@@ -71,6 +97,16 @@ async function main() {
     return;
   }
   const book = loadBook(opts.book);
+
+  if (opts.export) {
+    // 工房で作った本を、保管庫へ持って行く形で書き出す（保管庫には書かない。出来たフォルダを人が見て写す）
+    const { exportForVault } = await import('./export.js');
+    const r = exportForVault(book, { source: opts.source });
+    console.log('保管庫向けに書き出しました: ' + r.dir);
+    console.log('  目次ノートの下書き 1 枚・話 ' + r.files.length + ' 枚（公開の印は付けていません）');
+    for (const n of r.notes) console.log('  注意: ' + n);
+    return;
+  }
 
   const g = generate(book, opts);
   printSummary(g);

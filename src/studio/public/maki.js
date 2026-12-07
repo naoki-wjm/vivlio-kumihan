@@ -519,6 +519,8 @@
     state.ep.partTitle = r.partTitle;
     showEpisodeTitle(r.title);
     ui.epHead.textContent = r.title;
+    // 題が本文の頭に見出しの注記として書いてある話は、題の行を重ねて出さない（直すのは本文の側）
+    ui.epHead.hidden = !!state.book.parts.flatMap((p) => p.episodes).find((e) => e.id === state.ep.id)?.inBody;
     ui.epHead.contentEditable = PLAIN;
     ui.list.hidden = true;
     ui.scroll.hidden = false;
@@ -592,14 +594,38 @@
         b.type = 'button';
         b.dataset.ep = ep.id;
         b.innerHTML = `<span class="num">${String(i + 1).padStart(2, '0')}</span>`;
-        b.append(ep.title);
+        b.append(ep.title || '（題なし）');
         b.addEventListener('click', () => openEpisode(ep.id));
         frag.append(b);
       });
       // 工房で作った本：部の終わりに話を足せる（足したら、その話を開く）
       if (state.book.native) frag.append(addButton('＋ 話を足す', 'episodes', { part: part.id }));
     }
-    if (state.book.native) frag.append(addButton('＋ 部を足す', 'parts', {}, 'add-part'));
+    if (state.book.native) {
+      frag.append(addButton('＋ 部を足す', 'parts', {}, 'add-part'));
+      // 保管庫へ持って行く形のフォルダを、PC の out の中に書き出す（保管庫には書かない）
+      const ex = document.createElement('button');
+      ex.type = 'button';
+      ex.className = 'add export';
+      ex.textContent = '保管庫向けに書き出す';
+      const note = document.createElement('p');
+      note.className = 'export-note';
+      ex.addEventListener('click', async () => {
+        ex.disabled = true;
+        note.textContent = '書き出しています…';
+        try {
+          const res = await fetch(`${BASE}/api/export`, { method: 'POST' });
+          const j = await res.json();
+          if (!res.ok) throw new Error(j.error ?? res.statusText);
+          note.textContent = [`PC の次の場所に書き出しました（目次ノートの下書き 1 枚・話 ${j.count} 枚。公開の印は付けていません）：`, j.dir, ...j.notes.map((n) => `注意: ${n}`)].join('\n');
+        } catch (e) {
+          note.textContent = `書き出せません: ${e.message}`;
+        } finally {
+          ex.disabled = false;
+        }
+      });
+      frag.append(ex, note);
+    }
     ui.listBody.replaceChildren(frag);
   }
 

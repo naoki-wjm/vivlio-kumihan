@@ -3,7 +3,7 @@ import { escapeHtml } from '../ruby.js';
 
 /** 段落の形（本の設定 paragraph）："spaced"＝段落の間を空け字下げなし（既定）/ "indent"＝詰めて字下げは原稿の全角空白 / "indent-auto"＝詰めて一字下げ */
 export function paragraphClass(book) {
-  const c = [{ indent: 'kh-para-indent', 'indent-auto': 'kh-para-indent-auto' }[book.paragraph] ?? ''];
+  const c = [{ indent: 'kh-para-indent', 'indent-fill': 'kh-para-indent', 'indent-auto': 'kh-para-indent-auto' }[book.paragraph] ?? ''];
   // 揃え（本の設定 textAlign: "left" で両端揃えをやめる）
   if (book.textAlign === 'left') c.push('kh-align-left');
   return c.filter(Boolean).join(' ');

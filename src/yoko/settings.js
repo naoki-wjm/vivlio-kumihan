@@ -37,8 +37,9 @@ export const YOKO_CHOICES = {
   ],
   paragraph: [
     { id: 'spaced', label: '段落の間を空け、字下げしない' },
-    { id: 'indent', label: '段落の間を詰め、一字下げる' },
-    { id: 'indent-auto', label: '段落の間を詰め、原稿の行頭の空白のまま' },
+    { id: 'indent', label: '段落の間を詰め、字下げは原稿の行頭の空白のまま' },
+    { id: 'indent-fill', label: '段落の間を詰め、字下げの無い地の文の行にだけ一字足す（会話の行には足さない）' },
+    { id: 'indent-auto', label: '段落の間を詰め、段落の頭を一字下げる（空白で始まる段落はそのまま）' },
   ],
   epubParagraph: [
     { id: '', label: '紙と同じ' },

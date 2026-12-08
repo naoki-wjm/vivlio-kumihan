@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { markdownToHtml } from '../src/yoko/markdown.js';
+import { markdownToHtml, fillIndent } from '../src/yoko/markdown.js';
 import { yokoTocHtml, yokoTitlePageHtml, yokoPartCoverHtml } from '../src/yoko/render.js';
 import { computeYokoLayout, yokoEpubCss, yokoPrintCss } from '../src/yoko/layout.js';
 import { yokoMerge, yokoValuesOf } from '../src/yoko/settings.js';
@@ -36,6 +36,12 @@ describe('原稿の記法', () => {
     const h = markdownToHtml('　字下げ済み\n\n字下げなし');
     assert.match(h, /<p class="kh-lead-sp"[^>]*><span class="kh-sp">　<\/span>字下げ済み/);
     assert.doesNotMatch(h, /kh-lead-sp[^>]*>字下げなし/);
+  });
+  test('字下げを足す形：字下げの無い地の文の行にだけ全角空白を足し、行の数は変えない', () => {
+    const src = '地の文。\n「会話」\n　もう下がっている。\n\n# 見出し\nわたし「話者」';
+    const out = fillIndent(src, [{ name: 'わたし' }]);
+    assert.equal(out, '　地の文。\n「会話」\n　もう下がっている。\n\n# 見出し\nわたし「話者」');
+    assert.equal(out.split('\n').length, src.split('\n').length);
   });
   test('15 行までのコードの塊だけ、頁で割らない印', () => {
     const short = markdownToHtml('```\na\nb\n```');

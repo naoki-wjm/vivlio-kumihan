@@ -74,12 +74,28 @@ export function preprocess(body, opts = {}) {
   text = mapOutsideCode(text, (s) => {
     let t = s;
     if (opts.obsidian !== false) t = obsidianToMd(t, opts);
+    // 字下げを足すのは、記法を直す前の原稿の字で見る（注記・ルビの形に化ける前）
+    if (opts.indentFill) t = fillIndent(t, opts.speakers);
     t = aozoraRubyToVfm(t);
     t = aozoraNotesToHtml(t);
     t = keepLeadingIdeographicSpace(t);
     return t;
   });
   return text;
+}
+
+/**
+ * 字下げの無い地の文の行の頭に全角空白を一つ足す（本の設定 paragraph: "indent-fill"。小説の形で、
+ * 原稿に字下げのある章と無い章が混じる本を揃える）。行の数は変えない（原稿の行の印がずれない）。
+ * 足さない行：空行・もう空白で始まる行・会話（「『（）・見出し・引用・箇条書き・表・注記・HTML・話者の名前で始まる行
+ */
+export function fillIndent(s, speakers = null) {
+  const names = (Array.isArray(speakers) ? speakers : []).map((x) => x?.name).filter(Boolean);
+  return s.split('\n').map((line) => {
+    if (!line || /^[\s　#>\-*+|`［「『（(\d<!\[：:=$%{｛〈《【―—…]/.test(line)) return line;
+    if (names.some((n) => line.startsWith(n))) return line;
+    return '　' + line;
+  }).join('\n');
 }
 
 /**

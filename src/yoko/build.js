@@ -84,6 +84,7 @@ export function generateYoko(book, opts, deps) {
     footnote: md.footnote ?? 'gcpm',
     obsidian: md.obsidian ?? true,
     speakerFaces: book.speakerFaces ?? true, // 表情の札（名［笑］）で絵を替えるか
+    indentFill: book.paragraph === 'indent-fill', // 字下げの無い地の文の行に全角空白を足す
     speakers: book.speakers ?? null,
     // 話者のアイコン：本のフォルダからの道筋。images/ の外の絵は HTML の横の images/ へ写して指す
     iconHref: (icon) => {

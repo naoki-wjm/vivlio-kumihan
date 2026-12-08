@@ -11,6 +11,8 @@
     title: $('ep-title'), saveState: $('save-state'), pos: $('pos'), total: $('total'),
     toList: $('to-list'), toSpread: $('to-spread'), epNav: $('ep-nav'), epPrev: $('ep-prev'), epNext: $('ep-next'), rubyBtn: $('ruby-btn'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'),
     rubyBox: $('ruby-box'), rubyBase: $('ruby-base'), rubyText: $('ruby-text'), rubyOk: $('ruby-ok'), rubyRemove: $('ruby-remove'), rubyCancel: $('ruby-cancel'), rubyAdjust: $('ruby-adjust'),
+    figBtn: $('fig-btn'), figBox: $('fig-box'), figList: $('fig-list'), figFile: $('fig-file'), figMsg: $('fig-msg'),
+    figPick: $('fig-pick'), figName: $('fig-name'), figDesc: $('fig-desc'), figOk: $('fig-ok'), figCancel: $('fig-cancel'),
   };
   const SAVE_DELAY = 1200; // 手を止めてから保存までのミリ秒
 
@@ -30,6 +32,9 @@
     pitch: 32,
     lastRange: null, // 最後に選ばれていた範囲（ボタンを押すと選択が消える端末のため）
     rubyTarget: null, // 直している <ruby>
+    figAnchor: null, // 挿絵を差し込む段落（この段落の次の行に足す）。欄を開いた時に決める
+    figImages: [], // 本の images/ の絵 [{ name, width, height }]
+    figChosen: null, // 選んだ絵
     currentP: null,
   };
   window.__maki = state; // 機械で確かめる時の覗き口
@@ -420,6 +425,8 @@
       if (res.status === 409) {
         state.readOnly = true;
         ui.paper.contentEditable = 'false';
+        hideFig();
+        ui.figBtn.hidden = true;
         ui.saveState.textContent = '他所で直されています。開き直してください';
         return;
       }
@@ -581,6 +588,9 @@
     ui.list.hidden = true;
     ui.scroll.hidden = false;
     ui.rubyBtn.disabled = false;
+    hideFig();
+    ui.figBtn.hidden = state.readOnly; // 読むだけで開いた話には出さない
+    ui.figBtn.disabled = false;
     if (location.hash !== `#ep=${id}`) history.replaceState(null, '', `#ep=${id}`);
     fit();
     ui.scroll.scrollLeft = 0;
@@ -638,9 +648,11 @@
     ui.toSpread.hidden = true;
     ui.epNav.hidden = true;
     hideRuby();
+    hideFig();
     ui.scroll.hidden = true;
     ui.list.hidden = false;
     ui.rubyBtn.disabled = true;
+    ui.figBtn.disabled = true;
     ui.title.textContent = state.book.title;
     ui.pos.textContent = '－';
     ui.total.textContent = '';
@@ -1194,6 +1206,137 @@
     drawMarksSoon();
   }
 
+  // ---- 挿絵 ----
+  // 本の images/ の絵を選び、カーソルの居る段落の次の行に、注記だけの一行 ［＃説明（ファイル名、横W×縦H）入る］ を足す。
+  // 足した行は他の絵の注記と同じく札で見え、保存すると注記の字のまま原稿に入る
+  const imgUrl = (name) => `${BASE}/img/${encodeURIComponent(name)}`;
+  const stemOf = (name) => name.replace(/\.[^.]+$/, '');
+  // 注記の形を壊す字（、（）［］＃《》｜ と改行）は説明から外す
+  const cleanDesc = (s) => String(s ?? '').replace(/[、（）()［］＃《》|｜\r\n\u200b]/g, '').trim();
+
+  /** 差し込む先の段落：カーソルの居る段落、無ければ見えている最初の段落 */
+  function figAnchorNow() {
+    const range = currentRange();
+    if (range) {
+      const n = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+      const p = n?.closest('p');
+      if (p && p.parentElement === ui.paper) return p;
+    }
+    if (state.currentP?.isConnected && state.currentP.parentElement === ui.paper) return state.currentP;
+    const box = ui.scroll.getBoundingClientRect();
+    // 縦書きで左へ流れるので、左端が画面の右端より左に来る最初の段落が、見えている頭
+    return [...ui.paper.children].find((x) => x.tagName === 'P' && x.getBoundingClientRect().left < box.right) ?? null;
+  }
+
+  function figMessage(msg) { ui.figMsg.textContent = msg ?? ''; }
+
+  function drawFigList() {
+    for (const el of ui.figList.querySelectorAll('button.fig-item')) el.remove();
+    for (const img of state.figImages) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'fig-item';
+      b.dataset.name = img.name;
+      b.title = img.width && img.height ? `${img.name}（${img.width}×${img.height}）` : img.name;
+      const im = document.createElement('img');
+      im.src = imgUrl(img.name);
+      im.alt = '';
+      im.loading = 'lazy';
+      im.decoding = 'async';
+      const cap = document.createElement('span');
+      cap.textContent = img.name;
+      b.append(im, cap);
+      ui.figList.append(b);
+    }
+  }
+
+  function chooseFig(name) {
+    const img = state.figImages.find((x) => x.name === name);
+    state.figChosen = img ?? null;
+    for (const el of ui.figList.querySelectorAll('button.fig-item')) el.classList.toggle('sel', el.dataset.name === name);
+    ui.figPick.hidden = !img;
+    ui.figOk.disabled = !img;
+    if (!img) return;
+    ui.figName.textContent = img.width && img.height ? `${img.name}（横${img.width}×縦${img.height}）` : img.name;
+    ui.figDesc.value = cleanDesc(stemOf(img.name));
+    ui.figList.querySelector('button.fig-item.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  async function loadFigs(select = null) {
+    figMessage('読み込み中…');
+    try {
+      const j = await fetch(`${BASE}/api/pictures`).then((r) => r.json());
+      if (j.error) throw new Error(j.error);
+      state.figImages = j.images ?? [];
+      figMessage(state.figImages.length ? '' : 'まだ絵がありません');
+    } catch (e) {
+      figMessage(`絵の一覧が読めません: ${e.message}`);
+    }
+    drawFigList();
+    chooseFig(select ?? state.figChosen?.name ?? null);
+  }
+
+  function openFig() {
+    if (state.readOnly || !state.ep) return;
+    hideRuby();
+    state.figAnchor = figAnchorNow();
+    // 差し込む先の段落に、欄を開いている間だけ印を付ける
+    for (const x of ui.paper.querySelectorAll('p.fig-at')) x.classList.remove('fig-at');
+    state.figAnchor?.classList.add('fig-at');
+    ui.figBox.hidden = false;
+    loadFigs();
+  }
+
+  function hideFig() {
+    ui.figBox.hidden = true;
+    for (const x of ui.paper.querySelectorAll('p.fig-at')) x.classList.remove('fig-at');
+    state.figAnchor = null;
+  }
+
+  async function addFigFile(file) {
+    if (!file) return;
+    figMessage('送っています…');
+    try {
+      const res = await fetch(`${BASE}/api/images?name=${encodeURIComponent(file.name || 'image')}`, { method: 'POST', body: file });
+      const j = await res.json();
+      if (!res.ok || !j.ok) throw new Error(j.error ?? res.statusText);
+      state.figImages = j.pictures?.images ?? [...state.figImages, j.image];
+      figMessage(`足しました: ${j.image.name}`);
+      drawFigList();
+      chooseFig(j.image.name);
+    } catch (e) {
+      figMessage(`足せません: ${e.message}`);
+    }
+  }
+
+  function insertFig() {
+    const img = state.figChosen;
+    if (!img || state.readOnly || !state.ep) return;
+    if (state.composing) return; // 変換中は何もしない
+    if (/[、（）［］\n]/.test(img.name)) { figMessage('この名前の絵は注記に書けません（、（）［］ を外した名前で足し直してください）'); return; }
+    const desc = cleanDesc(ui.figDesc.value) || cleanDesc(stemOf(img.name));
+    const size = img.width && img.height ? `、横${img.width}×縦${img.height}` : '';
+    const note = `［＃${desc}（${img.name}${size}）入る］`;
+    const at = scrollNow();
+    const anchor = state.figAnchor?.isConnected && state.figAnchor.parentElement === ui.paper ? state.figAnchor : figAnchorNow();
+    const p = document.createElement('p');
+    // 前の空行は、原稿でいちばん多い段落の間に合わせる（後ろの段落の空行はそのまま）
+    p.dataset.pre = JSON.stringify(state.defaultPre ?? ['']);
+    p.append(renderLine(note));
+    if (anchor && !lineOf(anchor).trim()) {
+      // 空の段落（本文が空の話に置く詰め物・Enter だけの行）は、その段落を絵の行に替える（前の空行はその段落のまま）
+      if (anchor.dataset.pre != null) p.dataset.pre = anchor.dataset.pre;
+      anchor.replaceWith(p);
+    } else if (anchor) anchor.after(p);
+    else ui.paper.append(p);
+    hideFig();
+    state.currentP = p;
+    returnToPaper(p.lastChild, at);
+    flash('挿絵の注記を足しました');
+    dirty();
+    drawMarksSoon();
+  }
+
   let flashTimer = null;
   function flash(msg) {
     ui.saveState.textContent = msg;
@@ -1252,6 +1395,34 @@
   // ボタンを押しても紙面の選択が消えないように
   for (const b of [ui.rubyBtn, ui.zoomIn, ui.zoomOut]) b.addEventListener('mousedown', (e) => e.preventDefault());
   ui.rubyBtn.addEventListener('click', openRubyForSelection);
+  ui.figBtn.addEventListener('mousedown', (e) => e.preventDefault()); // 紙面のカーソルを残す
+  ui.figBtn.addEventListener('click', () => { if (ui.figBox.hidden) openFig(); else hideFig(); });
+  ui.figList.addEventListener('click', (e) => {
+    const b = e.target.closest('button.fig-item');
+    if (b) chooseFig(b.dataset.name);
+  });
+  ui.figFile.addEventListener('change', async () => {
+    const f = ui.figFile.files?.[0];
+    ui.figFile.value = ''; // 同じ絵をもう一度選んでも change が来るように
+    await addFigFile(f);
+  });
+  ui.figOk.addEventListener('click', insertFig);
+  ui.figCancel.addEventListener('click', () => { const at = scrollNow(); hideFig(); returnToPaper(null, at); });
+  {
+    // 説明の欄の Enter で「差し込む」。変換を確定する Enter では差し込まない（ルビの欄と同じ見分け方）
+    let descComposing = false;
+    let descEndAt = 0;
+    ui.figDesc.addEventListener('compositionstart', () => { descComposing = true; });
+    ui.figDesc.addEventListener('compositionend', () => { descComposing = false; descEndAt = performance.now(); });
+    ui.figDesc.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        if (e.isComposing || descComposing || e.keyCode === 229 || performance.now() - descEndAt < 80) return;
+        e.preventDefault();
+        insertFig();
+      }
+    });
+  }
+  ui.figBox.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideFig(); });
   ui.rubyOk.addEventListener('click', applyRuby);
   ui.rubyRemove.addEventListener('click', removeRuby);
   ui.rubyCancel.addEventListener('click', () => { const at = scrollNow(); hideRuby(); returnToPaper(null, at); });

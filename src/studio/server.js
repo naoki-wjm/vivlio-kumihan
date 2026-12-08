@@ -16,6 +16,7 @@ import { readContentsAt, setTitle } from '../contents.js';
 import { exportForVault } from '../export.js';
 import { listTemplates, createBook, addEpisode, addPart, reorderBook, trashEpisode, restoreEpisode, removePart, trashList, addFrontPage, removeFrontPage } from '../newbook.js';
 import { readSettings, applySettings, setPartCover } from '../settings.js';
+import { readPictures, setPicture, saveImage, imagePath, MAX_IMAGE_BYTES } from '../pictures.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, 'public');
@@ -27,6 +28,8 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
   '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.json': 'application/json; charset=utf-8',
@@ -72,6 +75,21 @@ function readBody(req) {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+/** 送られてきた中身をそのまま（絵の送り込み）。limit を超えたら断る */
+function readBuffer(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let n = 0;
+    req.on('data', (c) => {
+      n += c.length;
+      if (n > limit) { reject(new Error('絵が大きすぎます（30MB まで）')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
 }
@@ -455,6 +473,31 @@ export async function startStudio(shelfDir, { port = 13300, host = '127.0.0.1', 
           } catch (e) {
             return sendJson(res, 400, { error: String(e.message ?? e) });
           }
+        }
+        // 本の絵（images/）：一覧と当てた絵（GET /api/pictures）・当てる（POST /api/pictures）・足す（POST /api/images?name=）・見る（GET /img/<名前>）
+        if (m[2] === '/api/pictures' || m[2] === '/api/images' || m[2].startsWith('/img/')) {
+          if (!listBooks(shelf).some((b) => b.slug === slug)) return sendJson(res, 404, { error: `本が見つかりません: ${slug}` });
+          const dir = path.join(shelf, slug);
+          try {
+            if (req.method === 'GET' && m[2].startsWith('/img/')) return sendFile(res, imagePath(dir, decodeURIComponent(m[2].slice('/img/'.length))));
+            if (req.method === 'GET' && m[2] === '/api/pictures') return sendJson(res, 200, readPictures(dir));
+            if (req.method === 'POST' && m[2] === '/api/images') {
+              const saved = saveImage(dir, url.searchParams.get('name') ?? 'image', await readBuffer(req, MAX_IMAGE_BYTES));
+              console.log('絵を足しました ' + slug + ' ' + saved.name);
+              return sendJson(res, 200, { ok: true, image: saved, pictures: readPictures(dir) });
+            }
+            if (req.method === 'POST' && m[2] === '/api/pictures') {
+              const body = JSON.parse((await readBody(req)) || '{}');
+              if (setPicture(dir, body)) {
+                opened.delete(slug); // 次に開く時に組み直す
+                console.log('絵を当てました ' + slug + ' ' + body.kind + (body.id != null ? ' ' + body.id : '') + ' ' + (body.file || '（外す）'));
+              }
+              return sendJson(res, 200, { ok: true, pictures: readPictures(dir) });
+            }
+          } catch (e) {
+            return sendJson(res, 400, { error: String(e.message ?? e) });
+          }
+          return sendJson(res, 405, { error: 'その使い方はできません' });
         }
         let ctx;
         try {

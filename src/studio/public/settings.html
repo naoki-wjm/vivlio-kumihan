@@ -91,6 +91,18 @@
     </div>
     <p class="hint">書く先は、この本のフォルダの book.json です。書く前の中身は book.json.bak に控えます。</p>
   </form>
+
+  <!-- 絵：選んだらすぐ book.json に書く（上の「この設定で書く」とは別） -->
+  <fieldset id="pics" hidden>
+    <legend>絵（選ぶとすぐ書きます）</legend>
+    <div class="row">
+      <label class="pick-file">絵を足す… <input id="pic-file" type="file" accept="image/*" multiple></label>
+      <span id="pic-state"></span>
+    </div>
+    <p class="hint">絵は本のフォルダの images に入ります（同じ名前があれば別の名前にして、上書きしません）。本文の挿絵は巻物の「挿絵」から差し込めます。</p>
+    <div id="pic-list" class="pic-list"></div>
+    <div id="pic-slots"></div>
+  </fieldset>
 </main>
 <script src="/static/settings.js"></script>
 </body>

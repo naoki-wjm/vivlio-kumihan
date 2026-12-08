@@ -537,3 +537,132 @@ body.ro-dragging * {
   text-align: center;
   font-size: 14px;
 }
+
+/* 挿絵の欄：ルビの欄と同じく上に重ねる（下はソフトキーボードに隠れるので） */
+#fig-box {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  top: calc(var(--app-top, 0px) + 52px);
+  max-height: calc(var(--app-h, 100dvh) - 120px);
+  max-width: 640px;
+  margin: 0 auto; /* 広い画面では真ん中に寄せる */
+  overflow-y: auto;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: #fff;
+  border: 1px solid #bbb;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+}
+#fig-box[hidden] {
+  display: none;
+}
+#fig-box .head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+#fig-msg {
+  flex: 1;
+  min-width: 0;
+  color: #777;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 絵の見本：横に並べ、溢れたら横へ送る */
+#fig-list {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+#fig-list .fig-add,
+#fig-list .fig-item {
+  flex: none;
+  width: 84px;
+  height: 104px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  background: #fafafa;
+  font: inherit;
+  font-size: 11px;
+  color: #444;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#fig-list .fig-add {
+  position: relative;
+  border-style: dashed;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.5;
+}
+/* 選ぶ口は枠ごと押せるように、input そのものは見せない（display:none だと開けない端末があるので、見えなくするだけ） */
+#fig-list .fig-add input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+#fig-list .fig-item img {
+  width: 74px;
+  height: 74px;
+  object-fit: contain;
+  background: #eee;
+}
+#fig-list .fig-item span {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#fig-list .fig-item.sel {
+  border: 2px solid #c08a00;
+  background: #fff6d8;
+}
+#fig-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#fig-pick[hidden] {
+  display: none;
+}
+#fig-name {
+  font-size: 12px;
+  color: #555;
+  word-break: break-all;
+}
+#fig-box label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#fig-desc {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px; /* iOS で 16px 未満だと勝手に拡大する */
+  padding: 6px;
+}
+#fig-box .row {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+/* 挿絵を差し込む先の段落（欄を開いている間だけ） */
+#paper p.fig-at {
+  background: rgba(192, 138, 0, 0.12);
+}

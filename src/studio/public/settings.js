@@ -191,4 +191,100 @@
       ui.lead.textContent = `設定が読めません: ${e.message}`;
     }
   })();
+
+  // ---- 絵：images/ の一覧・足す・表紙／書名の扉／章扉に当てる（選ぶとすぐ book.json に書く） ----
+  const pics = { box: $('pics'), file: $('pic-file'), state: $('pic-state'), list: $('pic-list'), slots: $('pic-slots') };
+  const imgUrl = (name) => `${BASE}/img/${encodeURIComponent(name)}`;
+
+  function drawPictures(d) {
+    pics.box.hidden = false;
+    pics.list.replaceChildren(...d.images.map((im) => {
+      const f = document.createElement('figure');
+      const img = document.createElement('img');
+      img.src = imgUrl(im.name);
+      img.alt = im.name;
+      img.loading = 'lazy';
+      const c = document.createElement('figcaption');
+      c.textContent = im.name + (im.width ? `（${im.width}×${im.height}）` : '');
+      f.append(img, c);
+      return f;
+    }));
+    if (!d.images.length) {
+      const p = document.createElement('p');
+      p.className = 'hint';
+      p.textContent = 'まだ絵がありません。';
+      pics.list.append(p);
+    }
+    const slot = (label, current, body, note) => {
+      const row = document.createElement('div');
+      row.className = 'pic-slot';
+      const view = document.createElement('img');
+      view.alt = '';
+      if (current) view.src = imgUrl(current); else view.style.visibility = 'hidden';
+      const name = document.createElement('span');
+      name.className = 'slot-name';
+      name.textContent = label;
+      const sel = document.createElement('select');
+      sel.append(option('', '（絵なし）'));
+      for (const im of d.images) sel.append(option(im.name, im.name));
+      if (current && !d.images.some((im) => im.name === current)) sel.append(option(current, `${current}（見つかりません）`));
+      sel.value = current ?? '';
+      sel.addEventListener('change', () => setPicture({ ...body, file: sel.value || null }));
+      row.append(view, name, sel);
+      if (note) row.title = note;
+      return row;
+    };
+    const rows = [
+      slot('表紙', d.cover, { kind: 'cover' }, '電子書籍の表紙と、読む用 PDF の最初の頁に使います（入稿用の PDF には入りません）'),
+      slot('裏表紙', d.backCover, { kind: 'back' }, '読む用 PDF の最後の頁に使います'),
+      slot('書名の扉', d.titleImage, { kind: 'title' }, '扉の頁いっぱいに敷きます（無ければ字の扉）'),
+      ...d.parts.filter((p) => !p.colophon && p.coverShown !== false).map((p) => slot(`章扉：${p.title}`, p.cover, { kind: 'part', id: p.id }, '章扉の頁いっぱいに敷きます（章扉を出さない部では使いません）')),
+    ];
+    pics.slots.replaceChildren(...rows);
+  }
+
+  async function loadPictures() {
+    const r = await fetch(BASE + '/api/pictures', { cache: 'no-store' });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error ?? r.statusText);
+    drawPictures(j);
+  }
+
+  async function setPicture(body) {
+    pics.state.textContent = '書いています…';
+    try {
+      const r = await fetch(BASE + '/api/pictures', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? r.statusText);
+      drawPictures(j.pictures);
+      pics.state.textContent = '書きました（見開き・巻物を開き直すと組み直します）';
+    } catch (e) {
+      pics.state.textContent = `書けません: ${e.message}`;
+    }
+  }
+
+  pics.file.addEventListener('change', async () => {
+    const files = [...pics.file.files];
+    if (!files.length) return;
+    let last = null;
+    for (const [i, f] of files.entries()) {
+      pics.state.textContent = `送っています… ${i + 1}/${files.length}`;
+      try {
+        const r = await fetch(`${BASE}/api/images?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error ?? r.statusText);
+        last = j;
+      } catch (e) {
+        pics.state.textContent = `${f.name} を足せません: ${e.message}`;
+        pics.file.value = '';
+        if (last) drawPictures(last.pictures);
+        return;
+      }
+    }
+    pics.file.value = '';
+    drawPictures(last.pictures);
+    pics.state.textContent = files.length === 1 ? `足しました: ${last.image.name}` : `${files.length} 枚足しました`;
+  });
+
+  loadPictures().catch((e) => { pics.box.hidden = false; pics.state.textContent = `絵の一覧が読めません: ${e.message}`; });
 })();

@@ -48,6 +48,28 @@
   </div>
 </div>
 
+<!-- 挿絵の欄：本の images/ の絵を選び、カーソルの居る段落の次の行に絵の注記を足す -->
+<div id="fig-box" hidden>
+  <div class="head">
+    <span>挿絵</span>
+    <span id="fig-msg"></span>
+  </div>
+  <div id="fig-list">
+    <label class="fig-add" title="本の images/ に絵を足す">
+      <span>＋<br>絵を足す…</span>
+      <input id="fig-file" type="file" accept="image/*">
+    </label>
+  </div>
+  <div id="fig-pick" hidden>
+    <div id="fig-name"></div>
+    <label>説明 <input id="fig-desc" type="text" autocomplete="off" enterkeyhint="done"></label>
+  </div>
+  <div class="row">
+    <button id="fig-ok" type="button" disabled>差し込む</button>
+    <button id="fig-cancel" type="button">やめる</button>
+  </div>
+</div>
+
 <footer id="bottom">
   <span class="info">
     <span id="pos">－</span>
@@ -59,6 +81,7 @@
   </span>
   <span class="tools">
     <button id="ruby-btn" type="button" title="選んだ字にルビ（Ctrl/⌘+R）">ルビ</button>
+    <button id="fig-btn" type="button" title="カーソルの居る段落の次に挿絵を差し込む">挿絵</button>
     <button id="zoom-out" type="button" title="字を小さく">小</button>
     <button id="zoom-in" type="button" title="字を大きく">大</button>
   </span>

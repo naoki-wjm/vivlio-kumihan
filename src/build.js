@@ -355,6 +355,28 @@ export function lineModeText(lineMode) {
   return lineMode.mode === 'own' ? '折り返し: 自前（行と頁を道具が決める）' : `折り返し: ブラウザ任せ（${lineMode.reason}）`;
 }
 
+/** 表紙の絵の道筋（本の設定 coverImage。本のフォルダからの道筋）。無ければ null */
+export function coverFile(book) {
+  if (!book.coverImage) return null;
+  const f = path.resolve(book.configDir, book.coverImage);
+  return fs.existsSync(f) && fs.statSync(f).isFile() ? f : null;
+}
+
+/** 裏表紙の絵の道筋（本の設定 backCoverImage。本のフォルダからの道筋）。無ければ null */
+export function backCoverFile(book) {
+  if (!book.backCoverImage) return null;
+  const f = path.resolve(book.configDir, book.backCoverImage);
+  return fs.existsSync(f) && fs.statSync(f).isFile() ? f : null;
+}
+
+function copyCover(book, g) {
+  const from = coverFile(book);
+  const to = path.join(g.htmlDir, 'images', `cover${path.extname(from).toLowerCase()}`);
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  writeIfChanged(to, fs.readFileSync(from));
+  return to;
+}
+
 export function writeConfig(book, g, format) {
   const themes = format === 'pdf'
     ? [path.join(ROOT, 'themes', 'common.css'), path.join(ROOT, 'themes', 'print.css'), path.join(g.outDir, 'print-layout.css')]
@@ -389,6 +411,9 @@ export function writeConfig(book, g, format) {
     temporaryFilePrefix: `.vs-${format}-`,
     // 紙は版面の自動生成 CSS が @page size を持つ。CLI の size はそれに合わせるだけ
     ...(format === 'pdf' ? { size: `${g.layout.W}mm,${g.layout.H}mm` } : {}),
+    // 表紙（本の設定 coverImage）は電子の表紙に。紙の表紙（カバー）は入稿が別なので、PDF には入れない
+    // 絵は組む HTML の置き場（entryContext）へ写してから渡す（外に置いたままだと EPUB に入らない）
+    ...(format !== 'pdf' && coverFile(book) ? { cover: { src: copyCover(book, g).replace(/\\/g, '/'), name: book.title } } : {}),
   };
   const file = path.join(g.outDir, `vivliostyle.${format}${suffix}.config.mjs`);
   writeIfChanged(file, `// 自動生成（vivlio-kumihan）\nexport default ${JSON.stringify(config, null, 2)};\n`);

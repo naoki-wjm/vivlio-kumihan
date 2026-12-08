@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@vivliostyle/cli": "11.6.0",
+    "mupdf": "npm:@u1f992/mupdf@1.29.0-alpha.0",
     "puppeteer-core": "25.10.0"
   }
 }

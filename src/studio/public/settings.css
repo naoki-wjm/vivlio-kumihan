@@ -102,3 +102,54 @@ button {
 #state.bad {
   color: #8a2f1c;
 }
+
+/* 絵の欄 */
+label.pick-file input[type="file"] {
+  font-size: 13px;
+}
+.pic-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.pic-list figure {
+  margin: 0;
+  width: 84px;
+  font-size: 11px;
+  color: #666;
+  text-align: center;
+  word-break: break-all;
+}
+.pic-list img {
+  display: block;
+  width: 84px;
+  height: 112px;
+  object-fit: contain;
+  background: #f3f1ec;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+}
+.pic-slot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+}
+.pic-slot img {
+  width: 42px;
+  height: 56px;
+  object-fit: contain;
+  background: #f3f1ec;
+  border: 1px solid #ddd;
+  border-radius: 3px;
+  flex: none;
+}
+.pic-slot .slot-name {
+  flex: none;
+  width: 8.5em;
+}
+.pic-slot select {
+  flex: 1;
+  min-width: 0;
+}

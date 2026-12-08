@@ -4,14 +4,15 @@
 //                   [--source auto|copy|original] [--html-only] [--inspect] [--export] [--studio [--port 13300]]
 //   node src/cli.js --import <縦式が書き出した一枚.txt> --slug <本のフォルダ名> [--title 書名] [--template tate-a6] [--like <版面を借りる本>] [本棚]
 //                   [--browser-lines]（折り返しを今まで通りブラウザに任せる。縦書きの本は、付けなければ道具が行と頁を決める）
+//                   [--booklet [--booklet-no-covers]]（コピー本用の面付け PDF も作る）・[--outputs-only]（組まずに、ある PDF から読む用・コピー本用だけ作り直す）
 // 例: node src/cli.js books-local/mybook --only 01-03
 //     node src/cli.js --studio            （books-local の本を並べたトップが開く。本の設定フォルダを渡しても、その親の本棚を出す）
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, now, sec, loadBook, findBrowser, generate, writeConfig, runVivliostyle, lineModeText } from './build.js';
+import { ROOT, now, sec, loadBook, findBrowser, generate, writeConfig, runVivliostyle, lineModeText, coverFile, backCoverFile } from './build.js';
 import { inspectLayout } from './inspect.js';
 
-const USAGE = '使い方: node src/cli.js <本の設定フォルダ> [--format pdf,epub] [--only <編id|話id>] [--parallel] [--source auto|copy|original] [--html-only] [--inspect] [--export] [--studio [--port N]] [--browser-lines]';
+const USAGE = '使い方: node src/cli.js <本の設定フォルダ> [--format pdf,epub] [--only <編id|話id>] [--parallel] [--source auto|copy|original] [--html-only] [--inspect] [--export] [--studio [--port N]] [--browser-lines] [--booklet [--booklet-no-covers]] [--outputs-only]';
 
 function parseArgs(argv) {
   const opts = { formats: ['pdf', 'epub'], only: null, htmlOnly: false, book: null, parallel: false, source: 'auto', port: 13300 };
@@ -30,6 +31,9 @@ function parseArgs(argv) {
     else if (a === '--template') opts.template = argv[++i];
     else if (a === '--like') opts.like = argv[++i];
     else if (a === '--browser-lines') opts.browserLines = true;
+    else if (a === '--booklet') opts.booklet = true;
+    else if (a === '--booklet-no-covers') { opts.booklet = true; opts.bookletNoCovers = true; }
+    else if (a === '--outputs-only') opts.outputsOnly = true;
     else if (a === '--trial-lines') { /* 昔の印（試しの組み方）。今は既定なので何もしない */ }
     else if (a === '--port') opts.port = Number(argv[++i]);
     else if (a === '--inspect-port') opts.inspectPort = Number(argv[++i]); // 組むだけ測る時の preview の口（既定 13190。同時に幾つも測る時に分ける）
@@ -109,6 +113,15 @@ async function main() {
     return;
   }
 
+  if (opts.outputsOnly) {
+    // 組まずに、もう出来ている入稿用 PDF から読む用・コピー本用だけ作り直す
+    const suffix = opts.browserLines ? '.browser-lines' : '';
+    const pdf = path.join(ROOT, 'out', book.slug, `${book.slug}${suffix}.pdf`);
+    if (!fs.existsSync(pdf)) throw new Error(`入稿用の PDF がありません（先に組んでください）: ${pdf}`);
+    await makeOutputs(book, pdf, opts);
+    return;
+  }
+
   const g = generate(book, opts);
   printSummary(g);
   if (opts.htmlOnly) return;
@@ -172,6 +185,31 @@ async function main() {
   }
   console.log(`合計: ${timing.totalSec}s`);
   fs.writeFileSync(path.join(g.outDir, `timing.${g.scope}.json`), JSON.stringify(timing, null, 2));
+  // 一冊まるごとの紙を組んだ時だけ、読む用（とコピー本用）を作る
+  const pdfDone = results.find((r) => r.f === 'pdf');
+  if (pdfDone && g.scope === 'all' && fs.existsSync(pdfDone.outFile)) await makeOutputs(book, pdfDone.outFile, opts);
+}
+
+/** 入稿用 PDF から、読む用 PDF（表紙・裏表紙の絵があれば）と、--booklet の時はコピー本用 PDF を作る */
+async function makeOutputs(book, pdf, opts) {
+  const { makeReadingPdf, makeBookletPdf, outputNames } = await import('./outputs.js');
+  const names = outputNames(pdf);
+  const cover = coverFile(book);
+  const back = backCoverFile(book);
+  if (book.coverImage && !cover) console.log(`注意: 表紙の絵が見つかりません（coverImage: ${book.coverImage}）`);
+  if (book.backCoverImage && !back) console.log(`注意: 裏表紙の絵が見つかりません（backCoverImage: ${book.backCoverImage}）`);
+  if (cover || back) {
+    const t0 = now();
+    const r = await makeReadingPdf({ pdf, out: names.read, cover, back });
+    console.log(`読む用: ${sec(now() - t0)}s → ${r.out}（${r.pages} 頁。表紙${cover ? 'あり' : 'なし'}・裏表紙${back ? 'あり' : 'なし'}）`);
+  } else {
+    console.log('読む用: 表紙・裏表紙の絵が無い本なので作りません（coverImage・backCoverImage）');
+  }
+  if (opts.booklet) {
+    const t0 = now();
+    const r = await makeBookletPdf({ pdf, out: names.booklet, cover, back, covers: !opts.bookletNoCovers });
+    console.log(`コピー本用: ${sec(now() - t0)}s → ${r.out}（紙 ${r.sheets} 枚・${r.pages} 頁のうち白頁 ${r.blanks}。両面・短辺とじで刷り、重ねて二つに折って真ん中を留める）`);
+  }
 }
 
 main().catch((e) => {

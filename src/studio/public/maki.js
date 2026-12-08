@@ -13,7 +13,7 @@
   /** 話の一覧の中の、その話の控え（題・字数）。扉と目次の間の頁も */
   const epInfo = (id) => state.book.parts.flatMap((p) => p.episodes).find((e) => e.id === id) ?? state.book.frontPages?.find((f) => f.id === id);
   const ui = {
-    list: $('list'), listBody: $('list-body'), scroll: $('scroll'), sheet: $('sheet'), paper: $('paper'), epHead: $('ep-head'), marks: $('marks'),
+    list: $('list'), listBody: $('list-body'), scroll: $('scroll'), sheet: $('sheet'), sheetEl: $('sheet'), yokoEd: $('yoko-ed'), paper: $('paper'), epHead: $('ep-head'), marks: $('marks'),
     title: $('ep-title'), saveState: $('save-state'), pos: $('pos'), total: $('total'),
     toList: $('to-list'), toSpread: $('to-spread'), epNav: $('ep-nav'), epPrev: $('ep-prev'), epNext: $('ep-next'), rubyBtn: $('ruby-btn'), tcyBtn: $('tcy-btn'), btBtn: $('bt-btn'), dashBtn: $('dash-btn'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'),
     rubyBox: $('ruby-box'), rubyBase: $('ruby-base'), rubyText: $('ruby-text'), rubyOk: $('ruby-ok'), rubyRemove: $('ruby-remove'), rubyCancel: $('ruby-cancel'), rubyAdjust: $('ruby-adjust'),
@@ -206,6 +206,8 @@
   }
 
   function serializeBody() {
+    // 横書きの本は、原稿をそのまま打つ欄の字
+    if (state.book?.yoko) return ui.yokoEd.value;
     const out = [];
     for (const p of ui.paper.childNodes) {
       if (p.nodeType === Node.TEXT_NODE) { if (p.data) out.push(...state.defaultPre, p.data); continue; }
@@ -243,6 +245,8 @@
   }
 
   function fit() {
+    // 横書きの本は、字の大きさを升に合わせない（ふつうの横書きの欄。「小」「大」は欄の字の大きさ）
+    if (state.book?.yoko) { ui.yokoEd.style.fontSize = `${Math.round(16 * state.zoom)}px`; return; }
     const L = state.book.layout;
     const h = baseHeight();
     // 一行（字数ぶん）＋上下の余白（約 2.4 字ぶん）が、画面の高さに収まる大きさ
@@ -587,8 +591,15 @@
     state.readOnly = false;
     const bars = { '|': (r.body.match(/\|/g) ?? []).length, '｜': (r.body.match(/｜/g) ?? []).length };
     state.bar = bars['｜'] > bars['|'] ? '｜' : '|';
-    ui.paper.replaceChildren(renderBody(r.body));
-    if (!ui.paper.firstElementChild) {
+    if (state.book.yoko) {
+      // 横書きの本：縦書きの紙面は使わず、原稿（Markdown）をそのまま横書きの欄で打つ。紙面の姿は見開きで
+      ui.paper.replaceChildren();
+      ui.yokoEd.value = r.body;
+      ui.yokoEd.hidden = false;
+      ui.sheetEl.hidden = true;
+    }
+    if (!state.book.yoko) ui.paper.replaceChildren(renderBody(r.body));
+    if (!state.book.yoko && !ui.paper.firstElementChild) {
       // 本文が空の話：打ち始められるよう空の段落を一つ置く（保存の時は空行として戻る）
       const p = document.createElement('p');
       p.dataset.pre = JSON.stringify(state.tail.slice(0, -1));
@@ -630,8 +641,12 @@
     document.getElementById('bottom').hidden = false;
     ui.rubyBtn.disabled = false;
     ui.tcyBtn.disabled = ui.btBtn.disabled = ui.dashBtn.disabled = false;
+    if (state.book.yoko) {
+      // 縦書きの紙面の道具（ルビの欄・縦中横・傍点・挿絵の注記）は、横書きの欄では使わない
+      ui.rubyBtn.disabled = ui.tcyBtn.disabled = ui.btBtn.disabled = true;
+    }
     hideFig();
-    ui.figBtn.hidden = state.readOnly; // 読むだけで開いた話には出さない
+    ui.figBtn.hidden = state.readOnly || !!state.book.yoko; // 読むだけで開いた話・横書きの本には出さない
     ui.figBtn.disabled = false;
     if (location.hash !== `#ep=${id}`) history.replaceState(null, '', `#ep=${id}`);
     fit();
@@ -645,8 +660,23 @@
     ui.epNav.hidden = at < 0;
     ui.epPrev.disabled = at <= 0;
     ui.epNext.disabled = at < 0 || at >= seq.length - 1;
-    if (line != null) revealParagraph(paragraphAtLine(line));
+    if (line != null && state.book.yoko) yokoGoToLine(line);
+    else if (line != null) revealParagraph(paragraphAtLine(line));
   }
+
+  /** 横書きの欄：原稿の行（0 始まり・フロントマター込み）へカーソルを置いて見せる */
+  function yokoGoToLine(line) {
+    const lines = ui.yokoEd.value.split('\n');
+    const k = Math.max(0, Math.min(lines.length - 1, line - (state.bodyLine ?? 0)));
+    const at = lines.slice(0, k).reduce((n, s) => n + s.length + 1, 0);
+    ui.yokoEd.focus({ preventScroll: true });
+    ui.yokoEd.setSelectionRange(at, at);
+    // 欄の中でその行を真ん中あたりへ
+    const lh = parseFloat(getComputedStyle(ui.yokoEd).lineHeight) || 28;
+    ui.yokoEd.scrollTop = Math.max(0, k * lh - ui.yokoEd.clientHeight / 3);
+  }
+  /** 横書きの欄：カーソルの居る行の、原稿の行 */
+  const yokoCaretLine = () => (state.bodyLine ?? 0) + (ui.yokoEd.value.slice(0, ui.yokoEd.selectionStart).match(/\n/g) ?? []).length;
 
   /** 巻物で開ける物の並び：扉と目次の間の頁、続いて各部の話 */
   const pageSequence = () => [
@@ -667,6 +697,10 @@
     if (!state.ep) return;
     await saveHead(true);
     await save();
+    if (state.book.yoko) {
+      location.href = `${BASE}/#ep=${encodeURIComponent(state.ep.id)}&line=${yokoCaretLine()}`;
+      return;
+    }
     let p = state.currentP?.isConnected ? state.currentP : null;
     if (!p) {
       const box = ui.scroll.getBoundingClientRect();
@@ -1510,7 +1544,15 @@
   ui.rubyBtn.addEventListener('click', openRubyForSelection);
   ui.tcyBtn.addEventListener('click', applyTcy);
   ui.btBtn.addEventListener('click', applyBouten);
-  ui.dashBtn.addEventListener('click', insertDash);
+  ui.dashBtn.addEventListener('click', () => {
+    if (!state.book?.yoko) return insertDash();
+    // 横書きの欄：カーソルの位置にダッシュ二つ
+    const ed = ui.yokoEd;
+    const a = ed.selectionStart;
+    ed.setRangeText('——', a, ed.selectionEnd, 'end');
+    ed.focus();
+    dirty();
+  });
   ui.figBtn.addEventListener('mousedown', (e) => e.preventDefault()); // 紙面のカーソルを残す
   ui.figBtn.addEventListener('click', () => { if (ui.figBox.hidden) openFig(); else hideFig(); });
   ui.figList.addEventListener('click', (e) => {
@@ -1675,10 +1717,16 @@
   });
   ui.epHead.addEventListener('blur', () => saveHead(true));
 
+  // 横書きの本の欄：打つたびに保存の待ちへ（日本語の変換中は待たない）
+  ui.yokoEd.addEventListener('compositionstart', () => { state.composing = true; clearTimeout(state.timer); });
+  ui.yokoEd.addEventListener('compositionend', () => { state.composing = false; dirty(); });
+  ui.yokoEd.addEventListener('input', (e) => { if (!e.isComposing && !state.composing) dirty(); });
+
   async function boot() {
     try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch { /* 無い時はそのまま */ }
     state.book = await fetch(`${BASE}/api/book`).then((r) => r.json());
     if (state.book.error) throw new Error(state.book.error);
+    if (state.book.yoko) document.body.classList.add('yoko');
     // 住所 #ep=<話id>&line=<原稿の行>（見開きの「巻物で開く」から）
     const q = new URLSearchParams(location.hash.slice(1));
     const line = q.has('line') ? Number(q.get('line')) : null;

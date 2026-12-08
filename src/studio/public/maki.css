@@ -701,3 +701,30 @@ body.ro-dragging * {
   -webkit-text-emphasis-position: over right;
   text-emphasis-position: over right;
 }
+
+/* 横書きの本：原稿（Markdown）をそのまま打つ横書きの欄（縦書きの紙面の代わり） */
+body.yoko #scroll {
+  writing-mode: horizontal-tb;
+  overflow: hidden;
+  display: flex;
+}
+#yoko-ed {
+  writing-mode: horizontal-tb;
+  flex: 1;
+  width: 100%;
+  box-sizing: border-box;
+  border: none;
+  outline: none;
+  resize: none;
+  padding: 0.8em 1em 3em;
+  background: #fbfaf6;
+  color: #2a2a2a;
+  font-family: var(--mincho, serif);
+  font-size: 16px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+}
+/* 横書きの欄では、縦書きの紙面の道具を出さない */
+body.yoko #ruby-btn,
+body.yoko #tcy-btn,
+body.yoko #bt-btn { display: none; }

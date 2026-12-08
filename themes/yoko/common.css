@@ -1,0 +1,346 @@
+/* vivlio-kumihan 横書きテーマ：紙と電子の共通
+ * 数字（字の大きさ・行送り・書体・色）は本ごとに作る CSS（out/<本>/print-layout.css・epub-layout.css）が変数で足す。
+ * 見た目の元は、見本の六冊（Vivliostyle で手組みしていた横書きの本）の CSS：
+ *   本文 明朝・段落の間 0.4em・字下げなし／章の題は中央・上に二重線・下に線・差し色／節の題は左に差し色の線
+ * EPUB のため @import で束ねない（Apple Books が子の CSS を捨てる）。vh・flex は電子では使わない（紙だけの所は print.css）。
+ */
+:root {
+  --kh-accent: #5b8a9c;
+  --kh-text: #2a2a2a;
+  --kh-muted: #666;
+  --kh-serif: "Noto Serif JP", "Yu Mincho", "YuMincho", "游明朝", "Hiragino Mincho ProN", serif;
+  --kh-sans: "Noto Sans JP", "Yu Gothic", "YuGothic", "游ゴシック", "Hiragino Kaku Gothic ProN", sans-serif;
+  --kh-mono: "Cascadia Code", "Consolas", "Source Code Pro", monospace;
+  --kh-mono-ja: "BIZ UDGothic", "Noto Sans JP", "Yu Gothic", sans-serif;
+  --kh-emoji: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji";
+}
+html {
+  writing-mode: horizontal-tb;
+  font-family: var(--kh-font-family, var(--kh-serif)), var(--kh-emoji), serif;
+  line-height: var(--kh-line-height, 1.7);
+  color: var(--kh-text);
+  font-kerning: normal;
+  line-break: strict;
+  overflow-wrap: anywhere;
+}
+body {
+  margin: 0;
+  padding: 0;
+}
+
+/* 本文：段落の間を少し空け、字下げなし（技術書・対談の形。本の設定 paragraph: "spaced"＝既定）。
+ * 小説の形（paragraph: "indent"）は段落の間を詰め、字下げは原稿の全角空白に任せる */
+p {
+  margin: 0.4em 0;
+  text-indent: 0;
+  text-align: justify;
+}
+html.kh-para-indent p {
+  margin: 0;
+}
+html.kh-para-indent-auto p {
+  margin: 0;
+  text-indent: 1em;
+}
+/* 行頭の全角空白（原稿のまま守る） */
+.kh-sp { white-space: pre; }
+
+/* 見出し */
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--kh-heading-font-family, var(--kh-font-family, var(--kh-serif))), var(--kh-emoji), serif;
+  font-weight: bold;
+  line-height: 1.35;
+  break-after: avoid;
+  page-break-after: avoid;
+  text-indent: 0;
+  text-align: left;
+}
+/* 章の題：中央、上に二重線・下に線、差し色 */
+h1 {
+  font-size: 1.8em;
+  margin: 0 0 1.5em;
+  padding: 1.5em 0 0.8em;
+  border-top: 6px double var(--kh-accent);
+  border-bottom: 1px solid var(--kh-accent);
+  color: var(--kh-accent);
+  text-align: center;
+}
+/* 章の番号（本の設定 chapterLabel。「第1章」など）：題の上に小さく一段 */
+h1 .kh-chapter-label {
+  display: block;
+  font-size: 0.5em;
+  font-weight: normal;
+  letter-spacing: 0.15em;
+  color: var(--kh-muted);
+  margin-bottom: 0.5em;
+}
+/* 題の折れ目（本の設定・原稿の「題の中の改行」。目次では効かせない） */
+#toc br, .yk-toc br { display: none; }
+h2 {
+  font-size: 1.2em;
+  margin: 2em 0 1em;
+  padding-left: 0.5em;
+  border-left: 4px solid var(--kh-accent);
+}
+h3 {
+  font-size: 1.08em;
+  margin: 1.6em 0 0.6em;
+  padding-left: 0.4em;
+  border-left: 2px solid var(--kh-accent);
+}
+h4 {
+  font-size: 1em;
+  margin: 1.4em 0 0.4em;
+  color: #444;
+  border-bottom: 1px dotted #999;
+  padding-bottom: 0.2em;
+}
+h5, h6 {
+  font-size: 0.95em;
+  margin: 1.2em 0 0.3em;
+  color: #444;
+}
+
+/* 強調・印 */
+strong { font-weight: bold; }
+em { font-style: italic; }
+mark { background: #fff1a8; color: inherit; padding: 0 0.1em; }
+del, s { text-decoration: line-through; }
+sup, sub { font-size: 0.7em; line-height: 0; }
+ruby rt { font-size: 0.5em; }
+
+/* リンク：紙は差し色の字だけ。長い URL は割る */
+a { color: inherit; text-decoration: none; word-break: break-all; }
+
+/* リスト */
+ul, ol {
+  margin: 0.5em 0;
+  padding-left: 1.8em;
+}
+li { margin: 0.15em 0; }
+li > p { margin: 0.2em 0; }
+li > ul, li > ol { margin: 0.15em 0; }
+li.task-list-item { list-style: none; }
+li.task-list-item input[type="checkbox"] { margin: 0 0.4em 0 -1.4em; vertical-align: middle; }
+
+/* 引用：破線の角丸枠・ゴシック */
+blockquote {
+  margin: 0.8em 0;
+  padding: 0.4em 0.9em;
+  border: 1px dashed #b5b0a3;
+  border-radius: 6px;
+  background: #f6f5f1;
+  font-family: var(--kh-sans), var(--kh-emoji), sans-serif;
+  font-size: 0.94em;
+}
+blockquote p { margin: 0.25em 0; }
+
+/* 区切りの線 */
+hr {
+  border: none;
+  border-top: 1px solid #ccc;
+  margin: 1.6em 0;
+}
+
+/* コード：等幅（和字は BIZ UDGothic）。囲みは地の色と左の線、長い行は折り返す（紙に横へのスクロールは無い） */
+code, kbd, samp, pre {
+  font-family: var(--kh-code-font-family, var(--kh-mono)), var(--kh-mono-ja), monospace;
+}
+:not(pre) > code {
+  font-size: 0.88em;
+  background: #f1f1ec;
+  border-radius: 2px;
+  padding: 0.08em 0.3em;
+  overflow-wrap: anywhere;
+}
+pre {
+  font-size: 0.82em;
+  line-height: 1.5;
+  background: #eef1f4;
+  border: 1px solid #c3ccd6;
+  border-left: 3px solid #8a9ba8;
+  border-radius: 4px;
+  padding: 0.7em 0.9em;
+  margin: 0.8em 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+pre code { background: none; padding: 0; font-size: 1em; }
+figure[class^="language-"] { margin: 0.8em 0; text-align: left; }
+figure[class^="language-"] > figcaption {
+  font-family: var(--kh-mono), var(--kh-mono-ja), monospace;
+  font-size: 0.75em;
+  margin: 0;
+  color: var(--kh-muted);
+  text-align: left;
+}
+figure[class^="language-"] > pre { margin-top: 0.2em; }
+/* 字の色付け（VFM の Prism）。白黒で刷っても読めるよう濃い色だけ */
+.token.comment, .token.prolog, .token.doctype, .token.cdata { color: #6a737d; font-style: italic; }
+.token.keyword, .token.selector, .token.important, .token.atrule { color: #a3215f; }
+.token.string, .token.char, .token.attr-value, .token.regex { color: #1d6b2f; }
+.token.number, .token.boolean, .token.constant, .token.symbol { color: #8a4b00; }
+.token.function, .token.class-name { color: #1f4f9c; }
+.token.property, .token.tag, .token.attr-name { color: #6f42c1; }
+.token.operator, .token.punctuation { color: #444; }
+
+/* 表 */
+table {
+  border-collapse: collapse;
+  margin: 1em auto;
+  font-size: 0.92em;
+  line-height: 1.5;
+  max-width: 100%;
+}
+th, td {
+  border: 1px solid #999;
+  padding: 0.3em 0.6em;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+th { background: #eef2f5; font-weight: bold; }
+td[align="right"], th[align="right"] { text-align: right; }
+td[align="center"], th[align="center"] { text-align: center; }
+
+/* 図 */
+figure {
+  margin: 1em 0;
+  text-align: center;
+}
+figure img { max-width: 100%; }
+figcaption {
+  font-size: 0.85em;
+  margin-top: 0.3em;
+  color: var(--kh-muted);
+}
+img { max-width: 100%; }
+
+/* 数式（VFM が組む時に MathML へ） */
+math { font-size: 1.05em; }
+math[display="block"] { margin: 0.8em auto; }
+
+/* 脚注 */
+.footnote { font-size: 0.8em; }
+
+/* 改頁の印（原稿の［＃改ページ］） */
+.kh-page-break { break-before: page; page-break-before: always; height: 0; margin: 0; }
+
+/* 柱の章の題（紙だけで拾う。中身は空） */
+.yk-running { display: block; height: 0; margin: 0; padding: 0; }
+
+/* 扉 */
+.yk-title { text-align: center; }
+.yk-title h1 { border: none; padding: 0; margin: 0; color: var(--kh-text); font-size: 2em; text-align: center; }
+.yk-book-subtitle { margin-top: 0.8em; font-size: 1.1em; text-align: center; }
+.yk-book-author { margin-top: 3em; font-size: 1.15em; text-align: center; }
+.yk-title.has-image h1,
+.yk-title.has-image .yk-book-subtitle,
+.yk-title.has-image .yk-book-author { display: none; }
+.yk-title-image { max-width: 100%; }
+
+/* 目次 */
+#toc h1 { border-top: none; padding-top: 0; }
+ol.yk-toc, ol.yk-toc ol { list-style: none; padding: 0; margin: 0; }
+.yk-toc-part > span, .yk-toc-part > a { display: block; font-weight: bold; margin-top: 0.9em; }
+.yk-toc-part > ol { padding-left: 1em; }
+.yk-toc-chapter { margin: 0.35em 0; }
+.yk-toc-sub { padding-left: 1.5em !important; font-size: 0.9em; }
+.yk-toc .kh-chapter-label { margin-right: 0.6em; }
+
+/* 部の扉 */
+.yk-part-cover { text-align: center; }
+.yk-part-label { font-size: 1.5em; font-weight: bold; letter-spacing: 0.2em; color: var(--kh-accent); margin: 0 0 1em; text-align: center; }
+.yk-part-cover h1 {
+  font-size: 2.1em;
+  color: var(--kh-text);
+  border-top: 3px double var(--kh-accent);
+  border-bottom: 3px double var(--kh-accent);
+  padding: 0.5em 1em;
+  display: inline-block;
+}
+.yk-part-cover.has-image h1, .yk-part-cover.has-image .yk-part-label { display: none; }
+.yk-part-cover-image { max-width: 100%; }
+
+/* 奥付 */
+.yk-colophon h1 { font-size: 1.1em; border: none; padding: 0; color: var(--kh-text); text-align: left; }
+.yk-colophon p { margin: 0.5em 0; }
+
+/* 囲み（Obsidian の callout：> [!note] 題） */
+.kh-callout {
+  border: 1px solid var(--kh-callout-border, #99a088);
+  border-left-width: 4px;
+  border-radius: 4px;
+  background: var(--kh-callout-bg, #eef0e8);
+  padding: 0.5em 0.9em;
+  margin: 1em 0;
+  font-family: var(--kh-sans), var(--kh-emoji), sans-serif;
+  font-size: 0.94em;
+}
+.kh-callout-note, .kh-callout-info, .kh-callout-abstract, .kh-callout-summary, .kh-callout-tldr { --kh-callout-bg: #e6edf5; --kh-callout-border: #6a8caf; }
+.kh-callout-tip, .kh-callout-hint, .kh-callout-success, .kh-callout-check, .kh-callout-done { --kh-callout-bg: #e8f3ea; --kh-callout-border: #6aa57a; }
+.kh-callout-warning, .kh-callout-caution, .kh-callout-attention, .kh-callout-question, .kh-callout-help, .kh-callout-faq { --kh-callout-bg: #faf0e0; --kh-callout-border: #d6a86b; }
+.kh-callout-danger, .kh-callout-error, .kh-callout-failure, .kh-callout-fail, .kh-callout-missing, .kh-callout-bug { --kh-callout-bg: #f8e6e6; --kh-callout-border: #c07070; }
+.kh-callout-title { font-weight: bold; margin: 0 0 0.2em; }
+.kh-callout p { margin: 0.25em 0; }
+
+/* 対談の吹き出し（本の設定 speakers）。電子でも崩れないよう、アイコンは float で横へ（flex は使わない） */
+.kh-speaker {
+  margin: 0.35em 0;
+  padding: 0.35em 0.6em;
+  border-radius: 7px;
+  background: var(--kh-sp-bg, #efefef);
+  border-left: 3px solid var(--kh-sp-accent, transparent);
+}
+.kh-speaker.kh-side-right {
+  border-left: none;
+  border-right: 3px solid var(--kh-sp-accent, transparent);
+}
+.kh-speaker::after { content: ""; display: block; clear: both; }
+.kh-speaker-icon {
+  float: left;
+  width: 2.2em;
+  height: 2.2em;
+  border-radius: 50%;
+  margin: 0.1em 0.5em 0.1em 0;
+  object-fit: cover;
+}
+.kh-side-right .kh-speaker-icon {
+  float: right;
+  margin: 0.1em 0 0.1em 0.5em;
+}
+.kh-speech p { margin: 0; text-indent: 0; text-align: start; }
+.kh-speaker-name { font-weight: bold; }
+.kh-speaker-label { margin: 0 0 0.2em; }
+/* アイコンで示す話者の名前：紙と画面では隠し、字だけで読む人（読み上げ・アイコンを出さないアプリ）には残す */
+.kh-hidden-name {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  font-size: 0;
+}
+.kh-speaker.kh-thought { font-style: italic; color: #555; background: transparent; border: 1px dashed var(--kh-sp-accent, #bbb); }
+.kh-speaker.kh-whisper { font-size: 0.9em; color: #777; background: transparent; border: 1px dotted var(--kh-sp-accent, #ccc); }
+
+/* 題は語の途中で割らない（日本語の文節で折る）。行の長さを揃えて、最後の行に一字だけ残さない */
+h1, h2, h3, .yk-book-title, .yk-part-cover h1 {
+  word-break: auto-phrase;
+  text-wrap: balance;
+}
+/* 揃え：本の設定 textAlign: "left" で、両端揃えをやめる（欧文の語の前で字の間が空くのを避ける） */
+html.kh-align-left p { text-align: left; }
+/* 地付き（原稿の［＃地付き］）：その行を右へ寄せる。署名など */
+.kh-chitsuki { display: block; text-align: right; }
+/* 短いコードの塊（15 行まで）は頁で割らない */
+pre.kh-pre-short, figure.kh-pre-short { break-inside: avoid; }
+
+/* 字下げ：吹き出し・囲みの中は字下げしない（html.kh-para-indent-auto p より強く） */
+html .kh-speaker .kh-speech p,
+html .kh-callout p { text-indent: 0; }
+/* 行頭の全角空白で始まる段落は、道具が字下げを足さない（二字下がりにしない） */
+html.kh-para-indent-auto p.kh-lead-sp,
+html.kh-para-indent p.kh-lead-sp { text-indent: 0; }
+/* 吹き出しの中の区切りの線 */
+.kh-speech hr { margin: 0.6em 0; border: none; border-top: 1px solid rgba(0, 0, 0, 0.15); }
+.kh-speaker-end { display: none; }

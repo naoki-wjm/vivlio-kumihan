@@ -1,6 +1,30 @@
 {
   "label": "横書き（A5）",
   "order": 4,
-  "ready": false,
-  "note": "まだ組めません・横書きは未対応"
+  "ready": true,
+  "note": "数字は見本の横書きの本から（字の大きさ・行送り・余白だけ。行数・字数はブラウザに流させる）",
+  "book": {
+    "language": "ja",
+    "writingMode": "horizontal-tb",
+    "source": {
+      "dir": "manuscript"
+    },
+    "paragraph": "spaced",
+    "folio": "bottom-outer",
+    "chapterStart": "page",
+    "chapterLabel": "第{n}章",
+    "layout": {
+      "trim": [
+        148,
+        210
+      ],
+      "bleed": 3,
+      "fontSize": "10pt",
+      "lineHeight": 1.7,
+      "marginTop": 18,
+      "marginBottom": 18,
+      "marginInner": 16,
+      "marginOuter": 15
+    }
+  }
 }

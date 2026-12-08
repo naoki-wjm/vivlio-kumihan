@@ -9,6 +9,7 @@ import { titlePageHtml, tocHtml, partCoverHtml, partBodyHtml, frontPageHtml, fig
 import { resolveSourceDir } from './source.js';
 import { applyContents } from './contents.js';
 import { planPart, fixedPartBodyHtml, planSummary, fitProblems } from './fixed.js';
+import { generateYoko, yokoThemes } from './yoko/build.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const now = () => performance.now();
@@ -112,6 +113,8 @@ export const IMAGES_DIR = 'images';
  * 扉と目次の間の頁: 本の設定 frontPages: [原稿のファイル名（拡張子なし）, …]。原稿の場所から読む。扉の次の頁から（柱・ノンブルなし）
  */
 export function generate(book, opts = {}) {
+  // 横書きの本は別の道（src/yoko/）。結果の形は同じ
+  if (!isVertical(book)) return generateYoko(book, opts, { ROOT, writeIfChanged, imageSize, IMAGES_DIR, now });
   const warnings = [];
   const warn = (kind, detail) => warnings.push({ kind, detail });
   const t0 = now();
@@ -386,7 +389,7 @@ function copyCover(book, g) {
 }
 
 export function writeConfig(book, g, format) {
-  const themes = format === 'pdf'
+  const themes = g.yoko ? yokoThemes(ROOT, g, format) : format === 'pdf'
     ? [path.join(ROOT, 'themes', 'common.css'), path.join(ROOT, 'themes', 'print.css'), path.join(g.outDir, 'print-layout.css')]
     : [path.join(ROOT, 'themes', 'common.css'), path.join(ROOT, 'themes', 'epub.css'), path.join(g.outDir, 'epub-layout.css')];
   // 自前の折り返しは紙だけ。本文を道具が割った版に差し替え、並べるだけの CSS を足す
@@ -408,7 +411,8 @@ export function writeConfig(book, g, format) {
     title: book.title,
     author: book.author,
     language: book.language,
-    readingProgression: 'rtl',
+    // 縦書きは右綴じ（右から左へ頁を繰る）、横書きは左綴じ
+    readingProgression: g.yoko ? 'ltr' : 'rtl',
     entryContext: g.htmlDir,
     entry: entries,
     theme: themes.map((t) => t.replace(/\\/g, '/')),

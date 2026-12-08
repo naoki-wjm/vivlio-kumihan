@@ -218,7 +218,55 @@
   };
 
   /** 編全体と、選んでいる段落の数字を数える */
+  /**
+   * 横書きの本：行数・字数は持たないので、頁だけ数える（選んだ塊の載った頁・章の頁・部の頁）
+   */
+  function measureYoko() {
+    const pcs = containers();
+    const out = { pages: pcs.length, firstPage: pageNo(0), lastPage: pageNo(pcs.length - 1), endLine: null, para: null, yoko: true };
+    const pagesOf = (pred) => {
+      const set = [];
+      pcs.forEach((pc, i) => { if ([...pc.querySelectorAll('[data-kh-src]')].some(pred)) set.push(i); });
+      return set;
+    };
+    if (state.sel) {
+      const ps = pagesOf(inSel);
+      if (ps.length) out.para = { firstIdx: ps[0], firstPage: ps[0], lastPage: ps.at(-1), pages: ps.length };
+      const ep = state.sel.ep;
+      const es = pagesOf((el) => el.getAttribute('data-kh-src').startsWith(`${ep}:`));
+      if (es.length) out.episode = { id: ep, first: es[0], last: es.at(-1), pages: es.at(-1) - es[0] + 1, yoko: true };
+    }
+    return out;
+  }
+
+  function showNumbersYoko() {
+    const s = state.stats;
+    if (!s) return;
+    ui.nRoom.closest('tr').hidden = true;
+    // 横書きの欄：行・字の欄は畳み、見出しを頁の言い方に
+    ui.nLast.closest('tr').hidden = true;
+    ui.nEnd.closest('tr').hidden = true;
+    ui.nLines.previousElementSibling.textContent = '選んだ所の頁';
+    ui.nEp.previousElementSibling.textContent = 'この章';
+    ui.nPages.previousElementSibling.textContent = '部の頁数';
+    const p = s.para;
+    ui.nLines.textContent = p ? (p.pages > 1 ? `p.${pageNo(p.firstPage)}〜p.${pageNo(p.lastPage)}（${p.pages} 頁にまたがる）` : `p.${pageNo(p.firstPage)}`) : '－';
+    ui.nLast.textContent = '－（横書きは行数・字数を数えません）';
+    const e = s.episode;
+    ui.nEp.textContent = e ? `${e.pages} 頁（p.${pageNo(e.first)}〜p.${pageNo(e.last)}）` : '－';
+    ui.nPages.textContent = state.partIndex < 0 ? `本全体 ${s.pages} 頁（扉から）` : `${s.pages} 頁（p.${s.firstPage}〜p.${s.lastPage}）`;
+    ui.nEnd.textContent = '－';
+    const b = state.baseline;
+    if (b) {
+      const dp = s.pages - b.pages;
+      const de = e && b.episode ? `この章 ${sign(e.pages - b.episode.pages)} 頁・` : '';
+      ui.nDelta.innerHTML = `${de}部 <span class="${dp > 0 ? 'up' : dp < 0 ? 'down' : ''}">${sign(dp)} 頁</span>`;
+    } else ui.nDelta.textContent = '－';
+    ui.nTime.textContent = state.lastTiming ?? '－';
+  }
+
   function measure() {
+    if (state.book?.yoko) return measureYoko();
     const pcs = containers();
     const L = state.book.layout;
     const out = { pages: pcs.length, firstPage: pageNo(0), lastPage: pageNo(pcs.length - 1), endLine: null, para: null };
@@ -334,6 +382,7 @@
   }
 
   function showNumbers() {
+    if (state.book?.yoko) return showNumbersYoko();
     const s = state.stats;
     const L = state.book.layout;
     if (!s) return;
@@ -483,6 +532,8 @@
    */
   async function reportEpisodes(index) {
     if (index < 0 || index !== state.partIndex) return;
+    // 横書きの本は行を数えない（行送りの見張りも、巻物の頁の線も縦書きの物）
+    if (state.book?.yoko) return;
     const pcs = containers();
     const eps = new Map(); // 話 id → { first:{page,line}, lines:Set }
     let irregular = 0;
@@ -583,8 +634,11 @@
   // ---- 段落を開く・保存する ----
   async function openPara(el) {
     const { ep, line } = srcKey(el);
-    const r = await fetch(`${BASE}/api/para?ep=${encodeURIComponent(ep)}&start=${line}&end=${line}`).then((x) => x.json());
-    state.sel = { ep, start: line, end: line, opened: r.text, saved: r.text, title: r.title };
+    // 横書きの本の塊（Markdown の段落・表・コードなど）は原稿の数行にまたがる。終わりの行は data-kh-src-end
+    const endAttr = Number(el.getAttribute('data-kh-src-end'));
+    const end = el.hasAttribute('data-kh-src-end') && Number.isFinite(endAttr) && endAttr >= line ? endAttr : line;
+    const r = await fetch(`${BASE}/api/para?ep=${encodeURIComponent(ep)}&start=${line}&end=${end}`).then((x) => x.json());
+    state.sel = { ep, start: line, end, opened: r.text, saved: r.text, title: r.title };
     ui.head.textContent = `${r.title}（原稿 ${line + 1} 行目）`;
     ui.editor.disabled = false;
     ui.editor.value = r.text;

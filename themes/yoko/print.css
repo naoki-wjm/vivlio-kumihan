@@ -1,0 +1,130 @@
+/* vivlio-kumihan 横書きテーマ：紙だけ（PDF）
+ * 判型・余白・柱とノンブルは、本ごとに作る CSS（out/<本>/print-layout.css）が後ろから足す。綴じは左。
+ */
+:root {
+  font-size: var(--kh-font-size, 9pt);
+}
+html {
+  widows: 2;
+  orphans: 2;
+}
+
+/* 扉・目次：右の頁（奇数頁）から。柱・ノンブルなし */
+html.yk-front {
+  break-before: right;
+  page: yk-nofolio;
+}
+/* 扉と目次の間の頁（献辞・注意書き）：扉の次の頁から。柱・ノンブルなし */
+html.yk-front-page {
+  break-before: page;
+  page: yk-nofolio;
+}
+
+/* 字の扉：版面の真ん中より少し上 */
+html.yk-title-page:not(.has-image) .yk-title {
+  padding-top: 30%;
+}
+html.yk-title-page.has-image {
+  page: yk-title-image;
+}
+
+/* 部の扉：右の頁から。柱・ノンブルなし */
+html.yk-part-cover-page {
+  break-before: right;
+  page: yk-nofolio;
+}
+html.yk-part-cover-page:not(.has-image) .yk-part-cover {
+  padding-top: 35%;
+}
+
+/* 章：頁を改める。本の設定 chapterStart が recto なら右の頁（奇数頁）から */
+html.yk-chapter {
+  break-before: page;
+}
+html.yk-chapter.yk-start-recto {
+  break-before: right;
+}
+
+/* 画面（見開き）の部の一枚：章ごとに頁を改める */
+html.yk-part-body article.yk-body + article.yk-body { break-before: page; }
+html.yk-part-body article.yk-body + article.yk-body.yk-start-recto { break-before: right; }
+
+/* 柱の章の題を拾う */
+.yk-running {
+  string-set: kh-chapter attr(data-yk-running);
+}
+
+/* 奥付：柱なし（ノンブルだけ）、頁の下に寄せる */
+html.yk-colophon {
+  page: yk-front;
+}
+
+/* 目次の頁番号：点線のリーダーで右へ */
+#toc a::after {
+  content: leader(dotted) target-counter(attr(href url), page);
+}
+#toc .yk-toc-part > span::after {
+  content: none;
+}
+
+/* 脚注は頁の下へ（VFM の gcpm 形式） */
+.footnote {
+  float: footnote;
+  font-size: 0.78em;
+  line-height: 1.5;
+  text-indent: 0;
+}
+::footnote-call {
+  content: counter(footnote);
+  font-size: 0.7em;
+  vertical-align: super;
+  line-height: 0;
+}
+::footnote-marker {
+  content: counter(footnote) ". ";
+}
+@page {
+  @footnote {
+    border-top: 0.4pt solid #888;
+    padding-top: 0.3em;
+    margin-top: 0.6em;
+  }
+}
+
+/* 吹き出し：紙はアイコンとセリフを横に並べる（セリフの二行目以降がアイコンの下へ回り込まない）。電子は common.css の float のまま */
+.kh-speaker.kh-has-icon {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5em;
+}
+.kh-speaker.kh-has-icon.kh-side-right { flex-direction: row-reverse; }
+.kh-speaker.kh-has-icon .kh-speaker-icon { float: none; margin: 0.1em 0 0; flex-shrink: 0; }
+.kh-speaker.kh-has-icon .kh-speech { flex: 1; min-width: 0; }
+.kh-speaker.kh-has-icon::after { content: none; }
+
+/* 囲みのコード・表・図は頁をまたいでよい（長い物が版面を越えて消えないよう）が、短い物はなるべく一頁に */
+pre, table { break-inside: auto; }
+tr { break-inside: avoid; }
+figure:not([class^="language-"]) { break-inside: avoid; }
+figure img { max-height: 120mm; }
+
+/* 奥付：頁の下に寄せる */
+html.yk-colophon, html.yk-colophon body { height: 100%; margin: 0; }
+html.yk-colophon article.yk-body {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+/* 扉と目次の間の頁（献辞など）：本の設定 frontPageAlign が center（既定）なら、頁の真ん中に */
+html.yk-front-center, html.yk-front-center body { height: 100%; margin: 0; }
+html.yk-front-center article.yk-body {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+}
+html.yk-front-center article.yk-body p { text-align: center; }
+/* 短い吹き出しは頁で割らない（下の線だけ次の頁へ送られて、ほぼ白い頁ができるのを避ける） */
+.kh-speaker.kh-short { break-inside: avoid; }

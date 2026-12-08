@@ -1,6 +1,34 @@
 {
   "label": "横書き対談（A5）",
   "order": 5,
-  "ready": false,
-  "note": "まだ組めません・横書きと話者の枠は未対応"
+  "ready": true,
+  "note": "話者の名簿（名前・色・アイコン・左右）は本の設定 speakers に書く。原稿は「**名**　セリフ」か「名「セリフ」」",
+  "book": {
+    "language": "ja",
+    "writingMode": "horizontal-tb",
+    "source": {
+      "dir": "manuscript"
+    },
+    "paragraph": "spaced",
+    "folio": "bottom-outer",
+    "chapterStart": "page",
+    "chapterLabel": "第{n}章",
+    "speakers": [
+      { "name": "わたし", "side": "right", "color": "#e6f2f8", "accent": "#6fa8c8" },
+      { "name": "あいて", "side": "left", "color": "#ecebf4", "accent": "#8f86b8" }
+    ],
+    "layout": {
+      "trim": [
+        148,
+        210
+      ],
+      "bleed": 3,
+      "fontSize": "10pt",
+      "lineHeight": 1.7,
+      "marginTop": 18,
+      "marginBottom": 18,
+      "marginInner": 16,
+      "marginOuter": 15
+    }
+  }
 }

@@ -1,0 +1,21 @@
+/* vivlio-kumihan 横書きテーマ：電子だけ（EPUB）
+ * 本作り知見より：vh・flex は使わない。改ページは章ごとのファイル分けに任せ、break-before を打ち消して白紙を挟ませない。
+ */
+html.yk-front,
+html.yk-front-page,
+html.yk-part-cover-page,
+html.yk-chapter,
+.kh-page-break {
+  break-before: auto;
+  page-break-before: auto;
+}
+.yk-title { margin-top: 3em; }
+.yk-part-cover { margin-top: 3em; }
+figure img { max-height: none; }
+/* 脚注は本文の中に小さく（読むアプリの頁の下へは送らない） */
+.footnote {
+  display: inline;
+  font-size: 0.8em;
+}
+.footnote::before { content: "（注："; }
+.footnote::after { content: "）"; }

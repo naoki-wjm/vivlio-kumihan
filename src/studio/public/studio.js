@@ -871,10 +871,73 @@
   }
 
   // ---- 起動：前付けと各編を一度ずつ組んで頁数を知り、開始頁を決める ----
+  // ---- 本の CSS（横書きの本）：右の欄で直し、手を止めると保存して今の編を組み直す ----
+  const css = { opened: null, saved: null, timer: 0, busy: false, pending: false };
+  const cssUi = { box: $('css-box'), ed: $('css-ed'), state: $('css-state'), head: $('css-head') };
+  async function openCss() {
+    const r = await fetch(`${BASE}/api/css`).then((x) => x.json());
+    if (r.error) { cssUi.state.textContent = r.error; return; }
+    css.opened = css.saved = r.text;
+    cssUi.ed.value = r.text;
+    cssUi.head.textContent = `本の CSS（${r.name}${r.exists ? '' : '。まだ無い。書くと作ります'}）`;
+    cssUi.state.textContent = '';
+    document.body.classList.add('css-mode', 'panel-open');
+    cssUi.box.hidden = false;
+    cssUi.ed.focus();
+  }
+  function closeCss() {
+    clearTimeout(css.timer);
+    saveCss();
+    document.body.classList.remove('css-mode');
+    cssUi.box.hidden = true;
+  }
+  async function saveCss() {
+    clearTimeout(css.timer);
+    const text = cssUi.ed.value;
+    if (text === css.saved) { if (cssUi.state.textContent === '入力中…') cssUi.state.textContent = '変更なし'; return; }
+    if (css.busy || state.busy) { css.pending = true; css.timer = setTimeout(saveCss, 300); return; }
+    css.busy = true;
+    cssUi.state.textContent = '保存して組み直し中…';
+    try {
+      const res = await fetch(`${BASE}/api/css`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, expected: css.saved }) });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error ?? res.statusText);
+      css.saved = text;
+      state.book.styles = j.styles;
+      await showPart(state.partIndex, { keep: true });
+      cssUi.state.textContent = `保存しました（${new Date().toLocaleTimeString()}）${j.warnings?.length ? '／' + j.warnings.map((w) => w.detail).join('、') : ''}`;
+    } catch (e) {
+      cssUi.state.textContent = `保存できません: ${e.message}`;
+    } finally {
+      css.busy = false;
+      if (css.pending) { css.pending = false; if (cssUi.ed.value !== css.saved) css.timer = setTimeout(saveCss, 300); }
+    }
+  }
+  cssUi.ed.addEventListener('input', () => {
+    clearTimeout(css.timer);
+    cssUi.state.textContent = '入力中…';
+    css.timer = setTimeout(saveCss, Math.max(800, Number(ui.delay.value) || 800));
+  });
+  // Tab で字下げ（欄の外へ出ない）
+  cssUi.ed.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    cssUi.ed.setRangeText('  ', cssUi.ed.selectionStart, cssUi.ed.selectionEnd, 'end');
+    cssUi.ed.dispatchEvent(new Event('input'));
+  });
+  $('css-btn').addEventListener('click', () => (cssUi.box.hidden ? openCss() : closeCss()));
+  $('css-close').addEventListener('click', closeCss);
+  $('css-revert').addEventListener('click', () => {
+    if (css.opened == null) return;
+    cssUi.ed.value = css.opened;
+    saveCss();
+  });
+
   async function boot() {
     const t0 = performance.now();
     state.book = await fetch(`${BASE}/api/book`).then((r) => r.json());
     if (state.book.error) throw new Error(state.book.error);
+    $('css-btn').hidden = !state.book.yoko;
     await dropMissingCovers();
     applyLayout();
     VIEW_OPTS.zoom = fitZoom();

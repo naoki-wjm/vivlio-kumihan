@@ -19,6 +19,7 @@ import { listTemplates, createBook, addEpisode, addPart, reorderBook, trashEpiso
 import { readSettings, applySettings, setPartCover } from '../settings.js';
 import { readPictures, setPicture, saveImage, imagePath, MAX_IMAGE_BYTES } from '../pictures.js';
 import { startBuild, runState, listOutputs, outputPath } from './runner.js';
+import { readBookCss, writeBookCss, OWN_CSS_NAME } from '../yoko/bookcss.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, 'public');
@@ -41,7 +42,8 @@ function codeStamp(dir = path.join(ROOT, 'src')) {
   return { n, latest };
 }
 const BOOT_STAMP = codeStamp();
-const TEXT_WRITES = new Set(['/api/episode', '/api/para', '/api/starts']);
+// 本の CSS（/api/css）も、打った字を失わせないよう断らない
+const TEXT_WRITES = new Set(['/api/episode', '/api/para', '/api/starts', '/api/css']);
 export function codeChangedSinceBoot() {
   const s = codeStamp();
   return s.n !== BOOT_STAMP.n || s.latest !== BOOT_STAMP.latest;
@@ -164,6 +166,7 @@ function openBook(book, { browserLines }) {
 
   // 2. 写しから HTML を作る
   let g = generate(book, { source: 'copy', browserLines });
+  let cssStamp = Date.now(); // 本の CSS を直した時刻（画面が古い CSS を引かないよう住所に付ける）
   console.log(`  HTML 生成: ${sec(g.genMs)}s／${lineModeText(g.lineMode)}`);
 
   const epById = () => new Map(g.parts.flatMap((p) => p.episodes).map((ep) => [ep.id, ep]));
@@ -208,7 +211,8 @@ function openBook(book, { browserLines }) {
       lines: g.lineMode.mode,
       // 自前の折り返しは、行と頁を道具が決めた本文と、並べるだけの CSS
       styles: g.yoko
-        ? ['/themes/yoko/common.css', '/themes/yoko/print.css', `${base}/gen/studio-layout.css`]
+        // 本の CSS は最後に重ねる（直すたびに住所を変えて、古い物を引かないよう）
+        ? ['/themes/yoko/common.css', '/themes/yoko/print.css', `${base}/gen/studio-layout.css`, ...(g.ownCss ? [`${base}/book/${OWN_CSS_NAME}?v=${cssStamp}`] : [])]
         : ['/themes/common.css', '/themes/print.css', `${base}/gen/studio-layout.css`, ...(g.ownLines ? ['/themes/fixed-lines.css'] : [])],
       // 横書きの本（左綴じ。行数・字数は持たない。画面は数字の欄を出さない）
       yoko: !!g.yoko,
@@ -220,9 +224,9 @@ function openBook(book, { browserLines }) {
         baseTitle: book.baseTitles.parts[String(p.id)] ?? p.title,
         // 部を分けていない本の部は書名そのものなので、名前は書名の側で直す
         canRename: String(p.id) in book.baseTitles.parts,
-        cover: partCoverShown(book, p) ? `${base}/book/${h.part(p)}` : null,
+        cover: (g.yoko ? p.hasCover : partCoverShown(book, p)) ? `${base}/book/${h.part(p)}` : null,
         // 章扉を出すか（一覧のチェック）と、章扉の無い時の始まり方
-        coverShown: partCoverShown(book, p),
+        coverShown: g.yoko ? !!p.hasCover : partCoverShown(book, p),
         colophon: !!p.colophon,
         start: partStartOf(book, p),
         body: `${base}/book/${g.ownLines ? h.fixed(p) : h.body(p)}`,
@@ -253,6 +257,27 @@ function openBook(book, { browserLines }) {
     if (req.method === 'GET' && p === '/gen/studio-webkit.css') return sendFile(res, path.join(g.outDir, 'studio-webkit.css'));
     if (req.method === 'GET' && p === '/gen/studio-layout.css') return sendFile(res, path.join(g.outDir, 'studio-layout.css'));
     if (req.method === 'GET' && p === '/api/book') return sendJson(res, 200, bookInfo());
+
+    // 本の CSS（横書きの本）：読む（GET）・書いて組み直す（POST { text, expected }）。書く前の中身は .bak に控える
+    if (p === '/api/css') {
+      if (!g.yoko) return sendJson(res, 400, { error: '本の CSS は、横書きの本だけで使えます' });
+      if (req.method === 'GET') return sendJson(res, 200, readBookCss(book));
+      if (req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        try {
+          const r = writeBookCss(book, String(body.text ?? ''), body.expected == null ? null : String(body.expected));
+          if (r.saved) {
+            g = generate(book, { source: 'copy', browserLines });
+            cssStamp = Date.now();
+            console.log(`本の CSS ${book.slug} を書きました（前の中身は .bak）`);
+          }
+          return sendJson(res, 200, { ok: true, saved: r.saved, styles: bookInfo().styles, warnings: g.warnings.filter((w) => /CSS/.test(w.detail)) });
+        } catch (e) {
+          if (e.code === 'CONFLICT') return sendJson(res, 409, { error: e.message });
+          return sendJson(res, 400, { error: String(e.message ?? e) });
+        }
+      }
+    }
 
     if (req.method === 'GET' && p === '/api/para') {
       const ep = epById().get(url.searchParams.get('ep'));

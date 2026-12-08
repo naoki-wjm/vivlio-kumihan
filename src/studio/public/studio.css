@@ -246,3 +246,22 @@ body.narrow #to-list, body.low #to-list,
 body.narrow #to-settings, body.low #to-settings { display: none; }
 /* 本を通して見ている間（読むだけ）は、話を開きに行けるよう、スマホの形でも話の一覧への入口を出す */
 body.narrow.whole #to-list, body.low.whole #to-list { display: inline-block; }
+
+/* 本の CSS の欄（横書きの本）：開いている間は、段落の欄の代わりに出す */
+body.css-mode #panel > :not(#css-box) { display: none; }
+#css-box { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
+#css-box[hidden] { display: none; }
+#css-head { font-size: 13px; color: #444; }
+#css-ed {
+  flex: 1;
+  min-height: 16em;
+  font-family: "Cascadia Mono", "BIZ UDGothic", Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  tab-size: 2;
+  white-space: pre;
+  resize: vertical;
+}
+#css-state { font-size: 12px; color: #666; }
+#css-help { font-size: 12px; color: #444; }
+#css-help pre { font-size: 11px; background: #f4f4f4; padding: 6px; overflow: auto; white-space: pre; }

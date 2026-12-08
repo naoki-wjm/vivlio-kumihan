@@ -10,6 +10,7 @@ import { computeYokoLayout, yokoPrintCss, yokoEpubCss } from './layout.js';
 import { markdownToHtml, leadingH1 } from './markdown.js';
 import { yokoTitlePageHtml, yokoTocHtml, yokoPartCoverHtml, yokoChapterHtml, yokoPartBodyHtml } from './render.js';
 import { escapeHtml } from '../ruby.js';
+import { joinBookCss, OWN_CSS_NAME } from './bookcss.js';
 
 const norm = (s) => String(s ?? '').replace(/[\s　]/g, '');
 
@@ -182,6 +183,10 @@ export function generateYoko(book, opts, deps) {
   }));
   // 画面が WebKit の時に足す CSS（縦書きの手当て。横書きには要らないので空）
   w('../studio-webkit.css', '/* 横書きの本では使わない */\n');
+  // 本ごとの CSS（本の設定 css か book.css）：テーマの後ろに重ねる。本文の HTML と同じ所に置き、絵の道筋をそろえる
+  const ownCss = joinBookCss(book, warn);
+  if (ownCss) w(OWN_CSS_NAME, ownCss);
+  else if (fs.existsSync(path.join(htmlDir, OWN_CSS_NAME))) fs.unlinkSync(path.join(htmlDir, OWN_CSS_NAME));
   for (const f of fs.readdirSync(htmlDir)) {
     if (f.endsWith('.html') && !produced.has(f)) fs.unlinkSync(path.join(htmlDir, f));
   }
@@ -211,13 +216,15 @@ export function generateYoko(book, opts, deps) {
     parts, orderSource, warnings, outDir, htmlDir, layout, entries, scope, genMs, written, source: src, hrefOf,
     lineMode: { mode: 'browser', reason: '横書きの本は、折り返しをブラウザに任せます' },
     ownLines: false, front, figures: [], covers: parts.some((p) => p.hasCover), tocFlow: false,
+    ownCss: !!ownCss,
   };
 }
 
 /** 横書きの本のテーマ（Vivliostyle の theme に並べる順） */
 export function yokoThemes(ROOT, g, format) {
   const t = (n) => path.join(ROOT, 'themes', 'yoko', n);
+  const own = g.ownCss ? [path.join(g.htmlDir, OWN_CSS_NAME)] : [];
   return format === 'pdf'
-    ? [t('common.css'), t('print.css'), path.join(g.outDir, 'print-layout.css')]
-    : [t('common.css'), t('epub.css'), path.join(g.outDir, 'epub-layout.css')];
+    ? [t('common.css'), t('print.css'), path.join(g.outDir, 'print-layout.css'), ...own]
+    : [t('common.css'), t('epub.css'), path.join(g.outDir, 'epub-layout.css'), ...own];
 }

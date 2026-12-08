@@ -217,7 +217,7 @@ async function makeOutputs(book, pdf, opts) {
   if (opts.booklet) {
     const t0 = now();
     // コピー本の外側の一枚は、表紙・裏表紙（白黒の表紙）があればそれ、無ければカバー
-    const r = await makeBookletPdf({ pdf, out: names.booklet, cover: img.board ?? img.cover, back: img.boardBack ?? img.back, covers: !opts.bookletNoCovers });
+    const r = await makeBookletPdf({ pdf, out: names.booklet, cover: img.board ?? img.cover, back: img.boardBack ?? img.back, covers: !opts.bookletNoCovers, rtl: book.writingMode !== 'horizontal-tb' }); // 横書きの本は左綴じで面付け
     console.log(`コピー本用: ${sec(now() - t0)}s → ${r.out}（紙 ${r.sheets} 枚・${r.pages} 頁のうち白頁 ${r.blanks}。両面・短辺とじで刷り、重ねて二つに折って真ん中を留める）`);
   }
 }

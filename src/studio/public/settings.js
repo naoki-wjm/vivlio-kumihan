@@ -31,7 +31,119 @@
   };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+  // ---- 横書きの本の欄（行数・字数を持たない。src/yoko/settings.js と組） ----
+  const Y = {
+    on: false, images: [],
+    fontSize: $('y-font-size'), line: $('y-line'), mTop: $('y-m-top'), mBottom: $('y-m-bottom'), mInner: $('y-m-inner'), mOuter: $('y-m-outer'), note: $('y-note'),
+    folio: $('y-folio'), runLeft: $('y-run-left'), runRight: $('y-run-right'),
+    para: $('y-para'), epubPara: $('y-epub-para'), align: $('y-align'), chapterStart: $('y-chapter-start'),
+    chapterLabel: $('y-chapter-label'), partLabel: $('y-part-label'), toc: $('y-toc'), partCovers: $('y-part-covers'),
+    font: $('y-font'), headFont: $('y-head-font'), codeFont: $('y-code-font'), accent: $('y-accent'), accentPick: $('y-accent-pick'),
+    speakers: $('y-speakers'), spAdd: $('y-sp-add'), faces: $('y-faces'),
+  };
+  /** 書体の選び：選びにある物は id、無い物は「その他」として名前のまま持つ */
+  function setFont(sel, value) {
+    const f = choices.fonts.find((x) => x.value === value);
+    [...sel.options].filter((o) => o.dataset.custom).forEach((o) => o.remove());
+    if (!value) sel.value = 'none';
+    else if (f) sel.value = f.id;
+    else { const o = option(value, `その他：${value}`); o.dataset.custom = '1'; sel.append(o); sel.value = value; }
+  }
+  const fontOf = (sel) => (sel.value === 'none' ? '' : choices.fonts.find((x) => x.id === sel.value)?.value ?? sel.value);
+
+  function speakerRow(s = { name: '', side: 'left', color: '', accent: '', icon: '', label: true, faces: [] }) {
+    const row = document.createElement('div');
+    row.className = 'sp-row';
+    row.dataset.orig = s.name;
+    const name = Object.assign(document.createElement('input'), { type: 'text', value: s.name, placeholder: '名前', className: 'sp-name', spellcheck: false });
+    const side = document.createElement('select');
+    side.className = 'sp-side';
+    side.append(...choices.side.map((x) => option(x.id, x.label)));
+    side.value = s.side;
+    const mk = (cls, val, ph) => Object.assign(document.createElement('input'), { type: 'text', value: val, placeholder: ph, className: cls, spellcheck: false, size: 8 });
+    const color = mk('sp-color', s.color, '地の色 #e6f2f8');
+    const accent = mk('sp-accent', s.accent, '線の色');
+    const icon = document.createElement('select');
+    icon.className = 'sp-icon';
+    icon.append(option('', '絵なし'), ...Y.images.map((n) => option(`images/${n}`, n)));
+    if (s.icon && ![...icon.options].some((o) => o.value === s.icon)) icon.append(option(s.icon, s.icon));
+    icon.value = s.icon;
+    const label = document.createElement('label');
+    label.className = 'check';
+    const lab = Object.assign(document.createElement('input'), { type: 'checkbox', checked: s.label !== false, className: 'sp-label' });
+    label.append(lab, ' 名前の字を出す');
+    const del = Object.assign(document.createElement('button'), { type: 'button', textContent: '外す' });
+    del.addEventListener('click', () => { row.remove(); ui.form.dispatchEvent(new Event('input')); });
+    row.append(name, side, color, accent, icon, label, del);
+    if (s.faces?.length) row.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: `表情：${s.faces.join('・')}` }));
+    return row;
+  }
+
+  function fillYoko(v) {
+    const t = choices.trims.find((x) => same(x.size, v.trim));
+    ui.trim.value = t ? t.id : 'custom';
+    ui.trimW.value = v.trim[0];
+    ui.trimH.value = v.trim[1];
+    Y.fontSize.value = v.fontSize;
+    Y.line.value = v.lineHeight;
+    Y.mTop.value = v.marginTop; Y.mBottom.value = v.marginBottom; Y.mInner.value = v.marginInner; Y.mOuter.value = v.marginOuter;
+    Y.folio.value = v.folio;
+    Y.runLeft.value = v.runningHead.left;
+    Y.runRight.value = v.runningHead.right;
+    Y.para.value = v.paragraph; Y.epubPara.value = v.epubParagraph; Y.align.value = v.textAlign; Y.chapterStart.value = v.chapterStart;
+    Y.chapterLabel.value = v.chapterLabel; Y.partLabel.value = v.partLabel; Y.toc.value = String(v.tocDepth);
+    Y.partCovers.checked = !!v.showPartCovers;
+    setFont(Y.font, v.fontFamily);
+    setFont(Y.headFont, v.headingFontFamily);
+    Y.codeFont.value = v.codeFontFamily;
+    Y.accent.value = v.accentColor;
+    Y.accentPick.value = /^#[0-9a-f]{6}$/i.test(v.accentColor) ? v.accentColor : "#5b8a9c"; // 空の時はテーマの差し色を見本に
+    Y.faces.checked = !!v.speakerFaces;
+    Y.speakers.replaceChildren(...v.speakers.map(speakerRow));
+    ui.author.value = v.author;
+    sync();
+  }
+
+  function readYoko() {
+    const t = choices.trims.find((x) => x.id === ui.trim.value);
+    return {
+      trim: t ? t.size : [Number(ui.trimW.value), Number(ui.trimH.value)],
+      fontSize: Number(Y.fontSize.value),
+      lineHeight: Number(Y.line.value),
+      marginTop: Number(Y.mTop.value), marginBottom: Number(Y.mBottom.value), marginInner: Number(Y.mInner.value), marginOuter: Number(Y.mOuter.value),
+      folio: Y.folio.value,
+      runningHead: { left: Y.runLeft.value, right: Y.runRight.value },
+      paragraph: Y.para.value, epubParagraph: Y.epubPara.value, textAlign: Y.align.value, chapterStart: Y.chapterStart.value,
+      tocDepth: Number(Y.toc.value),
+      chapterLabel: Y.chapterLabel.value.trim(), partLabel: Y.partLabel.value.trim(),
+      fontFamily: fontOf(Y.font), headingFontFamily: fontOf(Y.headFont), codeFontFamily: Y.codeFont.value.trim(),
+      accentColor: Y.accent.value.trim(),
+      author: ui.author.value.trim(),
+      showPartCovers: Y.partCovers.checked,
+      speakerFaces: Y.faces.checked,
+      speakers: [...Y.speakers.querySelectorAll('.sp-row')].map((row) => ({
+        orig: row.dataset.orig,
+        name: row.querySelector('.sp-name').value.trim(),
+        side: row.querySelector('.sp-side').value,
+        color: row.querySelector('.sp-color').value.trim(),
+        accent: row.querySelector('.sp-accent').value.trim(),
+        icon: row.querySelector('.sp-icon').value,
+        label: row.querySelector('.sp-label').checked,
+      })),
+    };
+  }
+
+  /** 横書きの欄に、道具が出した数字（版面の大きさと、一行の字数・一頁の行数の目安） */
+  function showYoko(r) {
+    const c = r.computed;
+    Y.note.textContent = `版面 ${c.bodyWidth}×${c.bodyHeight}mm（字 ${c.fontMm}mm・行送り ${c.pitchMm}mm）。目安：一行 約${c.charsPerLine}字・一頁 約${c.linesPerPage}行（表・コード・数式で変わるので、決めはしません）`;
+  }
+
+  Y.spAdd.addEventListener('click', () => { Y.speakers.append(speakerRow()); Y.speakers.lastElementChild.querySelector('.sp-name').focus(); });
+  Y.accentPick.addEventListener('input', () => { Y.accent.value = Y.accentPick.value; ui.form.dispatchEvent(new Event('input')); });
+
   function fill(v) {
+    if (Y.on) return fillYoko(v);
     const t = choices.trims.find((x) => same(x.size, v.trim));
     ui.trim.value = t ? t.id : 'custom';
     ui.trimW.value = v.trim[0];
@@ -65,6 +177,7 @@
   }
 
   function read() {
+    if (Y.on) return readYoko();
     const t = choices.trims.find((x) => x.id === ui.trim.value);
     const f = choices.fonts.find((x) => x.id === ui.font.value);
     return {
@@ -89,6 +202,12 @@
 
   function show(r) {
     const c = r.computed;
+    if (Y.on) {
+      showYoko(r);
+      ui.problems.replaceChildren(...r.problems.map((p) => Object.assign(document.createElement('li'), { textContent: p })));
+      ui.problems.hidden = !r.problems.length;
+      return;
+    }
     ui.fontNote.textContent = '字の大きさ ' + c.fontMm + 'mm・行送り ' + c.pitchMm + 'mm';
     // 行送りを倍率で持つ本は、字の大きさを変えると行送りも付いて来る。行送りの欄を触っていなければ、出た数字を写す
     if (document.activeElement !== ui.pitch && !pitchTouched) ui.pitch.value = r.values.linePitch;
@@ -122,7 +241,9 @@
       const r = await post({ values, dry: true });
       if (mine !== seq) return;
       show(r);
-      const changed = !same(values, saved);
+      // 話者の行の元の名前の控え（orig）と表情の一覧（faces）は、比べる時は見ない
+      const norm = (v) => (v?.speakers ? { ...v, speakers: v.speakers.map(({ orig, faces, ...s }) => s) } : v);
+      const changed = !same(norm(values), norm(saved));
       okToSave = !r.problems.length && changed;
       setState(r.problems.length ? 'この数字は判型に入りません（書けません）' : changed ? 'まだ書いていません' : '', !!r.problems.length);
     } catch (e) {
@@ -175,16 +296,32 @@
       document.title = `本の設定：${j.title} — ビブリオ組版`;
       ui.trim.append(...choices.trims.map((t) => option(t.id, `${t.label} ${t.size[0]}×${t.size[1]}mm`)), option('custom', 'その他（数字で書く）'));
       ui.font.append(option('none', '指定なし（テーマの書体）'), ...choices.fonts.map((f) => option(f.id, f.label)), option('custom', 'その他（名前で書く）'));
-      ui.brk.append(...choices.breaks.map((b) => option(b.id, b.label)));
+      ui.brk.append(...(choices.breaks ?? []).map((b) => option(b.id, b.label)));
       for (const s of [ui.runLeft, ui.runRight]) s.append(...choices.runnings.map((r) => option(r.id, r.label)));
       ui.charsLabel.hidden = !j.vertical;
+      if (j.yoko) {
+        // 横書きの本：縦書きだけの欄を隠し、横書きの欄を出す
+        Y.on = true;
+        document.body.classList.add('yoko');
+        for (const f of document.querySelectorAll('.vert-only')) f.hidden = true;
+        for (const f of document.querySelectorAll('.yoko-only')) f.hidden = false;
+        Y.folio.append(...choices.folio.map((x) => option(x.id, x.label)));
+        for (const s of [Y.runLeft, Y.runRight]) s.append(...choices.runnings.map((x) => option(x.id, x.label)));
+        Y.para.append(...choices.paragraph.map((x) => option(x.id, x.label)));
+        Y.epubPara.append(...choices.epubParagraph.map((x) => option(x.id, x.label)));
+        Y.align.append(...choices.textAlign.map((x) => option(x.id, x.label)));
+        Y.chapterStart.append(...choices.chapterStart.map((x) => option(x.id, x.label)));
+        Y.toc.append(...choices.tocDepth.map((x) => option(String(x.id), x.label)));
+        for (const s of [Y.font, Y.headFont]) s.append(option('none', '指定なし（テーマの書体）'), ...choices.fonts.map((f) => option(f.id, f.label)));
+        try { Y.images = ((await fetch(BASE + '/api/pictures').then((r) => r.json())).images ?? []).map((x) => x.name); } catch { Y.images = []; }
+      }
       saved = j.values;
       fill(saved);
       show(j);
       ui.save.disabled = true;
       ui.lead.textContent = j.vertical
         ? '数字を変えると、判型に入るかをその場で確かめます。入る時だけ書けます。'
-        : 'この本は横書きです。横書きの本は、まだ道具の升目で組めないので、数字は確かめるだけになります。';
+        : 'この本は横書き（左綴じ）です。決めるのは字の大きさ・行送り・四方の余白で、一行の字数・一頁の行数は決めません。';
       ui.form.hidden = false;
       if (j.problems.length) setState('今書いてある数字は判型に入りません', true);
     } catch (e) {

@@ -7,6 +7,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_LAYOUT, computeLayout, runningSpec, RUNNING_KINDS } from './layout.js';
 import { fitProblems, episodeBreakOf } from './fixed.js';
+import { yokoMerge, yokoDescribe, yokoChoices } from './yoko/settings.js';
+
+/** 横書きの本（writingMode が horizontal-tb）は、横書きの決め方（src/yoko/settings.js）で読み書きする */
+const isYoko = (raw) => /^horizontal/i.test(raw.writingMode ?? '');
 
 /** 判型の選び（仕上がりの横 × 縦、mm） */
 export const TRIMS = [
@@ -191,6 +195,7 @@ export function setPartCover(book, partId, { show, start } = {}) {
 
 export function readSettings(bookDir) {
   const raw = readRaw(bookDir);
+  if (isYoko(raw)) return { title: raw.title ?? '', ...yokoDescribe(raw), choices: yokoChoices() };
   return { title: raw.title ?? '', ...describe(raw), choices: { trims: TRIMS, fonts: FONTS, breaks: BREAKS, runnings: RUNNINGS } };
 }
 
@@ -200,8 +205,9 @@ export function readSettings(bookDir) {
  */
 export function applySettings(bookDir, values, { dry = false } = {}) {
   const raw = readRaw(bookDir);
-  const next = merge(raw, values ?? {});
-  const d = describe(next);
+  const yoko = isYoko(raw);
+  const next = yoko ? yokoMerge(raw, values ?? {}) : merge(raw, values ?? {});
+  const d = yoko ? yokoDescribe(next) : describe(next);
   if (dry || d.problems.length) return { saved: false, ...d };
   const before = fs.readFileSync(file(bookDir), 'utf8');
   const after = JSON.stringify(next, null, 2) + '\n';

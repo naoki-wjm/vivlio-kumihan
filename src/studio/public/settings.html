@@ -51,7 +51,7 @@
       </div>
     </fieldset>
 
-    <fieldset>
+    <fieldset class="vert-only">
       <legend>版面</legend>
       <div class="row">
         <label>字の大きさ <input id="font-size" type="number" min="4" max="40" step="0.05" inputmode="decimal"> pt</label>
@@ -64,7 +64,7 @@
       <p class="hint" id="font-note"></p>
     </fieldset>
 
-    <fieldset>
+    <fieldset class="vert-only">
       <legend>余白（仕上がりの端から字の端まで）</legend>
       <div class="row">
         <label>天 <input id="m-top" type="number" min="0" max="200" step="0.01" inputmode="decimal"> mm</label>
@@ -73,7 +73,7 @@
       <p class="hint" id="rest-note"></p>
     </fieldset>
 
-    <fieldset>
+    <fieldset class="vert-only">
       <legend>書体</legend>
       <label>本文の書体 <select id="font"></select></label>
       <label id="font-custom-label" hidden>書体の名前（CSS の書き方。例: "Yu Mincho", serif）
@@ -81,7 +81,7 @@
       <p class="hint">この PC に入っていない書体は、後ろに並べた書体で組まれます。</p>
     </fieldset>
 
-    <fieldset>
+    <fieldset class="vert-only">
       <legend>話</legend>
       <label class="check"><input id="show-titles" type="checkbox"> 話の題を紙面に出す</label>
       <label>話の間 <select id="break"></select></label>
@@ -90,7 +90,7 @@
       <label class="check"><input id="blank-after-fig" type="checkbox"> 挿絵の次の頁の頭に、原稿の空行をそのまま空ける</label>
     </fieldset>
 
-    <fieldset>
+    <fieldset class="vert-only">
       <legend>柱（頁の下の端に小さく刷る見出し）</legend>
       <div class="row">
         <label>左の頁（奇数頁） <select id="run-left"></select></label>
@@ -98,6 +98,65 @@
       </div>
       <label class="check"><input id="last-no-run" type="checkbox"> 本の最後の頁（奥付）だけ柱を外す</label>
       <p class="hint">ノンブル（頁番号）は、どれを選んでも出ます。最後の頁の柱を外すのは紙と見開きだけで、道具が折り返す縦書きの本の時に効きます。</p>
+    </fieldset>
+
+    <!-- 横書きの本：行数・字数は決めず、字の大きさ・行送り・四方の余白で決める -->
+    <fieldset class="yoko-only" hidden>
+      <legend>版面（横書き）</legend>
+      <div class="row">
+        <label>字の大きさ <input id="y-font-size" type="number" min="5" max="30" step="0.25" inputmode="decimal"> pt</label>
+        <label>行送り <input id="y-line" type="number" min="1" max="3" step="0.05" inputmode="decimal"> 倍</label>
+      </div>
+      <div class="row">
+        <label>天 <input id="y-m-top" type="number" min="0" max="100" step="0.5" inputmode="decimal"> mm</label>
+        <label>地 <input id="y-m-bottom" type="number" min="0" max="100" step="0.5" inputmode="decimal"> mm</label>
+      </div>
+      <div class="row">
+        <label>ノド <input id="y-m-inner" type="number" min="0" max="100" step="0.5" inputmode="decimal"> mm</label>
+        <label>小口 <input id="y-m-outer" type="number" min="0" max="100" step="0.5" inputmode="decimal"> mm</label>
+      </div>
+      <p class="hint" id="y-note"></p>
+    </fieldset>
+
+    <fieldset class="yoko-only" hidden>
+      <legend>柱とノンブル（横書き・左綴じ）</legend>
+      <label>置く所 <select id="y-folio"></select></label>
+      <div class="row">
+        <label>左の頁（偶数頁） <select id="y-run-left"></select></label>
+        <label>右の頁（奇数頁） <select id="y-run-right"></select></label>
+      </div>
+    </fieldset>
+
+    <fieldset class="yoko-only" hidden>
+      <legend>段落と章</legend>
+      <label>段落（紙） <select id="y-para"></select></label>
+      <label>段落（電子） <select id="y-epub-para"></select></label>
+      <label>揃え <select id="y-align"></select></label>
+      <label>章の始まり <select id="y-chapter-start"></select></label>
+      <div class="row">
+        <label>章の番号 <input id="y-chapter-label" type="text" placeholder="第{n}章" spellcheck="false"></label>
+        <label>部の番号 <input id="y-part-label" type="text" placeholder="第{n}部" spellcheck="false"></label>
+      </div>
+      <p class="hint">番号の入る所に {n}。空にすると番号を出しません。はじめに・あとがきの類は数えません。</p>
+      <label>目次 <select id="y-toc"></select></label>
+      <label class="check"><input id="y-part-covers" type="checkbox"> 部が二つ以上の本で、部の頭に扉の頁を出す</label>
+    </fieldset>
+
+    <fieldset class="yoko-only" hidden>
+      <legend>書体と色</legend>
+      <label>本文 <select id="y-font"></select></label>
+      <label>見出し <select id="y-head-font"></select></label>
+      <label>コード <input id="y-code-font" type="text" placeholder="&quot;BIZ UDGothic&quot;, monospace" spellcheck="false" autocapitalize="off"></label>
+      <label>差し色（章の題・節の線） <input id="y-accent" type="text" placeholder="#5b8a9c" spellcheck="false"> <input id="y-accent-pick" type="color"></label>
+      <p class="hint">選びに無い書体や、細かい見た目は、見開きの「CSS」で書けます。</p>
+    </fieldset>
+
+    <fieldset class="yoko-only" hidden>
+      <legend>対談の話者</legend>
+      <p class="hint">原稿の「**名前**　セリフ」「名前「セリフ」」の行を、話者ごとの吹き出しにします。絵は本の images/ から選びます（絵の欄で足せます）。</p>
+      <div id="y-speakers"></div>
+      <button id="y-sp-add" type="button">＋ 話者を足す</button>
+      <label class="check"><input id="y-faces" type="checkbox"> 表情の札（名前［笑］）で絵を替える（表情の絵は book.json の faces に書きます）</label>
     </fieldset>
 
     <ul id="problems" hidden></ul>

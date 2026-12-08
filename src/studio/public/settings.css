@@ -182,3 +182,11 @@ label.pick-file input[type="file"] {
   background: #f6f5f1;
   padding: 6px;
 }
+
+/* 横書きの本の欄 */
+fieldset[hidden] { display: none; }
+#y-speakers { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.sp-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px; border: 1px solid #ddd; border-radius: 6px; }
+.sp-row .sp-name { width: 9em; }
+.sp-row .sp-color, .sp-row .sp-accent { width: 7em; font-family: monospace; }
+#y-accent { width: 7em; font-family: monospace; }

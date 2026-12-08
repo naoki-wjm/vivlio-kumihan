@@ -6,6 +6,7 @@ import { loadBook, imageSize, IMAGES_DIR, markColophon, partCoverShown } from '.
 import { loadManuscripts } from './manuscript.js';
 import { DEFAULT_LAYOUT } from './layout.js';
 import { resolveSourceDir } from './source.js';
+import { yokoPartCoverShown } from './yoko/build.js';
 
 const EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
 export const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
@@ -65,7 +66,9 @@ function partsOf(dir) {
   const src = resolveSourceDir(book, 'auto');
   const { parts } = loadManuscripts(book, () => {}, src.dir);
   markColophon(parts);
-  return parts.map((p) => ({ ...p, coverShown: partCoverShown(book, p) }));
+  // 横書きの本は部の扉の決まりが違う（部が一つの本・名前の無い部には扉を作らない）
+  const yoko = book.writingMode === 'horizontal-tb';
+  return parts.map((p) => ({ ...p, coverShown: yoko ? yokoPartCoverShown(book, p, parts) : partCoverShown(book, p) }));
 }
 
 const fileOf = (p) => (p ? path.basename(String(p)) : null);

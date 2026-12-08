@@ -128,3 +128,7 @@ html.yk-front-center article.yk-body {
 html.yk-front-center article.yk-body p { text-align: center; }
 /* 短い吹き出しは頁で割らない（下の線だけ次の頁へ送られて、ほぼ白い頁ができるのを避ける） */
 .kh-speaker.kh-short { break-inside: avoid; }
+
+/* 紙の扉・部の扉の絵は頁の地に敷く（src/yoko/layout.js の @page yk-title-image・yk-cover-<部>）。
+   本文の img は電子の本の扉の分なので、紙では出さない（出すと絵が二重になる） */
+.yk-title-image, .yk-part-cover-image { display: none; }

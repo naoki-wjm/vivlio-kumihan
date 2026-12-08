@@ -43,6 +43,12 @@ export function chapterStartOf(book) {
  * 原稿を読み、out/<本>/html/ に HTML、out/<本>/ に CSS を書く。src/build.js の generate() から呼ばれる。
  * deps: src/build.js の持ち物（循環 import を避けて渡す）{ ROOT, writeIfChanged, imageSize, IMAGES_DIR, now }
  */
+/** 横書きの部の扉を出すか：部が二つ以上で、名前のある部だけ（本の設定 partCoverPages・showPartCovers で消せる）。絵の欄も同じ決まりを使う */
+export function yokoPartCoverShown(book, p, parts) {
+  const named = String(p.title ?? '').trim() !== '';
+  return parts.length > 1 && named && (book.partCoverPages?.[String(p.id)] ?? book.showPartCovers ?? true);
+}
+
 export function generateYoko(book, opts, deps) {
   const { ROOT, writeIfChanged, imageSize, IMAGES_DIR, now } = deps;
   const warnings = [];
@@ -131,7 +137,7 @@ export function generateYoko(book, opts, deps) {
     p.labelHtml = partLabel && named && parts.length > 1 && (book.partCoverPages?.[String(p.id)] ?? book.showPartCovers ?? true)
       ? `<p class="yk-part-label">${escapeHtml(partLabel.replace('{n}', String(++partNo)))}</p>` : '';
     // 部の扉：部が二つ以上の本だけ（本の設定 showPartCovers・partCoverPages で消せる）。絵は部の cover か partCovers
-    p.hasCover = parts.length > 1 && named && (book.partCoverPages?.[String(p.id)] ?? book.showPartCovers ?? true);
+    p.hasCover = yokoPartCoverShown(book, p, parts);
     let coverSrc = null;
     const cover = p.hasCover ? (p.cover ?? book.partCovers?.[p.id] ?? null) : null;
     if (cover) {

@@ -208,7 +208,7 @@ export function markdownToHtml(body, opts = {}) {
     footnote: opts.footnote ?? 'gcpm',
   };
   const extra = [[rehypeCallouts()], [rehypeShortCode()], [rehypeLegacyClasses()]];
-  if (opts.speakers?.length) extra.push([rehypeSpeakers(opts.speakers, { iconHref: opts.iconHref })]);
+  if (opts.speakers?.length) extra.push([rehypeSpeakers(opts.speakers, { iconHref: opts.iconHref, faces: opts.speakerFaces })]);
   if (opts.srcId) extra.push([markSource({ srcId: opts.srcId, lineOffset: opts.lineOffset ?? 0 })]);
   vfmOpts.editPlugins = (p) => ({ ...p, hastPlugins: [...p.hastPlugins, ...extra] });
   try {

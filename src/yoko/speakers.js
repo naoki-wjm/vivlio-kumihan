@@ -29,29 +29,40 @@ export function normalizeSpeakers(list) {
  * 一行（ノードの並び）が話者の行か。
  * 返り値：{ sp, kind: 'bold'|'bold-only'|'bracket', mood: ''|'thought'|'whisper', rest: 名前の後ろのノード }
  */
+const FACE = /^(.*?)(?:［([^＃］]+)］)?$/;
 function speakerOfLine(nodes, speakers) {
   const first = nodes.find((n) => !(n.type === 'text' && !n.value.trim()));
   if (!first) return null;
-  // **名**　…
+  // **名**　…（表情の札 **名［笑］** も。札は太字の中でも、太字のすぐ後ろでもよい）
   if (first.type === 'element' && first.tagName === 'strong') {
-    const name = textOf(first).trim().replace(/[：:]$/, '');
-    const sp = speakers.find((s) => s.name === name);
+    const m = FACE.exec(textOf(first).trim().replace(/[：:]$/, ''));
+    const sp = speakers.find((s) => s.name === m[1]);
     if (!sp) return null;
+    let face = m[2] ?? null;
     const after = nodes.slice(nodes.indexOf(first) + 1);
+    if (!face && after[0]?.type === 'text') {
+      const f = /^［([^＃］]+)］/.exec(after[0].value);
+      if (f) { face = f[1]; after[0] = text(after[0].value.slice(f[0].length)); }
+    }
     // 名前の後ろの全角空白・コロンを外す
     if (after[0]?.type === 'text') after[0] = text(after[0].value.replace(/^[\s　：:]+/, ''));
     const only = after.every((n) => n.type === 'text' && !n.value.trim());
-    return { sp, kind: only ? 'bold-only' : 'bold', mood: '', rest: only ? [] : after };
+    return { sp, kind: only ? 'bold-only' : 'bold', mood: '', face, rest: only ? [] : after };
   }
-  // 名「…」・名（…）
+  // 名「…」・名（…）（表情の札 名［笑］「…」 も。札は紙に出さない）
   if (first.type === 'text') {
-    const v = first.value.replace(/^[\s]+/, '');
+    const lead = /^\s*/.exec(first.value)[0];
+    const v = first.value.slice(lead.length);
     for (const sp of speakers) {
       if (!v.startsWith(sp.name)) continue;
-      const c = v.slice(sp.name.length, sp.name.length + 2);
+      let after = v.slice(sp.name.length);
+      const f = /^［([^＃］]+)］/.exec(after);
+      if (f) after = after.slice(f[0].length);
+      const c = after.slice(0, 2);
       if (!/^[「（(『]/.test(c)) continue;
       const mood = c.startsWith('「（') ? 'whisper' : /^[（(]/.test(c) ? 'thought' : '';
-      return { sp, kind: 'bracket', mood, rest: nodes };
+      const rest = f ? [text(lead + sp.name + after), ...nodes.slice(nodes.indexOf(first) + 1)] : nodes;
+      return { sp, kind: 'bracket', mood, face: f ? f[1] : null, rest };
     }
   }
   return null;
@@ -76,16 +87,21 @@ function splitLines(p) {
 
 
 
-function bubble(sp, mood, opts) {
+/**
+ * 表情の札（名［笑］）：名簿の faces: { "笑": "images/…" } にその表情の絵があればそれ、無ければふだんの icon。
+ * 本の設定 speakerFaces: false の本は、札を読んでもふだんの icon のまま（表情を付けない本）。札は紙に出さない
+ */
+function bubble(sp, mood, opts, face = null) {
   const cls = ['kh-speaker', `kh-speaker-${sp.index}`, `kh-side-${sp.side}`];
   if (mood) cls.push(`kh-${mood}`);
-  if (sp.icon) cls.push('kh-has-icon');
+  const icon = (opts.faces !== false && face && sp.faces?.[face]) || sp.icon;
+  if (icon) cls.push('kh-has-icon');
   const style = [sp.color ? `--kh-sp-bg: ${sp.color}` : '', sp.accent ? `--kh-sp-accent: ${sp.accent}` : ''].filter(Boolean).join('; ');
   const children = [];
-  if (sp.icon) children.push(el('img', { className: ['kh-speaker-icon'], src: opts.iconHref ? opts.iconHref(sp.icon) : sp.icon, alt: sp.name }));
+  if (icon) children.push(el('img', { className: ['kh-speaker-icon'], src: opts.iconHref ? opts.iconHref(icon) : icon, alt: face ? `${sp.name}（${face}）` : sp.name }));
   const speech = el('div', { className: ['kh-speech'] }, []);
   children.push(speech);
-  return { node: el('div', { className: cls, dataKhSpeaker: sp.name, ...(style ? { style } : {}) }, children), speech };
+  return { node: el('div', { className: cls, dataKhSpeaker: sp.name, ...(face ? { dataKhFace: face } : {}), ...(style ? { style } : {}) }, children), speech };
 }
 
 /** 名前の札（label が false でアイコンのある話者は、紙では隠し、電子の字だけで読む人のために残す） */
@@ -156,7 +172,7 @@ export function rehypeSpeakers(list, opts = {}) {
             open = null;
             plain = null;
             depth = hit.kind === 'bold-only' ? 0 : Math.max(0, bracketDelta(hit.rest));
-            const b = bubble(hit.sp, hit.mood, opts);
+            const b = bubble(hit.sp, hit.mood, opts, hit.face);
             out.push(b.node);
             last = b;
             if (hit.kind === 'bold-only') {

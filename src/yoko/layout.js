@@ -145,5 +145,15 @@ export function yokoPrintCss(L, parts, book, extra = {}) {
 /** 電子（EPUB）用の CSS。数字は字の大きさ・行送りだけ（頁の大きさは読むアプリが決める） */
 export function yokoEpubCss(L, book) {
   const fam = rootVars(book);
-  return `:root { --kh-line-height: ${r(L.lineRatio)};${fam} }\n`;
+  let s = `:root { --kh-line-height: ${r(L.lineRatio)};${fam} }\n`;
+  // 電子だけ段落の形を変える（本の設定 epubParagraph。紙は詰めて、電子は段落の間を空ける、など）
+  //   "spaced": 段落の間を空ける（字下げはそのまま）／"indent": 間を詰めて一字下げ／"flush": 間を詰めて字下げなし
+  const ep = book.epubParagraph;
+  // （電子書籍アプリの古い作りでも効くよう、:not() に入れ子を書かず、吹き出し・囲みの中は後ろで戻す）
+  const sel = 'html body p';
+  if (ep === 'spaced') s += `${sel} { margin: 0.6em 0; }\n`;
+  else if (ep === 'indent') s += `${sel} { margin: 0; text-indent: 1em; }\n${sel}.kh-lead-sp { text-indent: 0; }\n`;
+  else if (ep === 'flush') s += `${sel} { margin: 0; text-indent: 0; }\n`;
+  if (['spaced', 'indent', 'flush'].includes(ep)) s += 'html body .kh-speech p, html body .kh-callout p { margin: 0; text-indent: 0; }\n';
+  return s;
 }

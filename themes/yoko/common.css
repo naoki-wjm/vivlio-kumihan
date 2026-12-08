@@ -344,3 +344,6 @@ html.kh-para-indent p.kh-lead-sp { text-indent: 0; }
 /* 吹き出しの中の区切りの線 */
 .kh-speech hr { margin: 0.6em 0; border: none; border-top: 1px solid rgba(0, 0, 0, 0.15); }
 .kh-speaker-end { display: none; }
+
+/* 書き手（アンソロジーの「文・名前」）：章の題の下、右寄せ */
+.kh-credit { text-align: right; font-size: 0.85em; color: #555; margin: -0.4em 0 1.4em; text-indent: 0; }

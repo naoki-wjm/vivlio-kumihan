@@ -83,6 +83,7 @@ export function generateYoko(book, opts, deps) {
     math: md.math ?? true,
     footnote: md.footnote ?? 'gcpm',
     obsidian: md.obsidian ?? true,
+    speakerFaces: book.speakerFaces ?? true, // 表情の札（名［笑］）で絵を替えるか
     speakers: book.speakers ?? null,
     // 話者のアイコン：本のフォルダからの道筋。images/ の外の絵は HTML の横の images/ へ写して指す
     iconHref: (icon) => {
@@ -165,7 +166,12 @@ export function generateYoko(book, opts, deps) {
       ep.titleHtml = `${labelHtml}${escapeHtml(ep.title).replace(/\n/g, '<br>')}`;
       const headingHtml = addHeading ? ep.titleHtml : null;
       // 原稿に # の題がある章も、番号は題の上に（目次と紙面を揃える）
-      const body = h1 && labelHtml ? html.replace(/<h1\b([^>]*)>/, (m) => `${m}${labelHtml}`) : html;
+      let body = h1 && labelHtml ? html.replace(/<h1\b([^>]*)>/, (m) => `${m}${labelHtml}`) : html;
+      // 書き手（アンソロジーの「文・名前」）：本の設定 credits: { 原稿のファイル名: "…" } か、原稿の頭書き credit。
+      // 頭書きの writer_name などは内輪の呼び名のことがあるので使わない
+      const credit = book.credits?.[ep.name] ?? ep.meta?.credit ?? null;
+      ep.credit = typeof credit === 'string' && credit.trim() ? credit.trim() : null;
+      if (ep.credit && h1) body = body.replace(/<\/h1>/, `</h1>\n<p class="kh-credit">${escapeHtml(ep.credit)}</p>`);
       w(hrefOf.chapter(ep), yokoChapterHtml(book, p, ep, body, { headingHtml, kind: ep.kind }));
       chapters.push({ ep, html: body, headingHtml });
     }

@@ -100,7 +100,9 @@ export function yokoChapterHtml(book, part, ep, html, { headingHtml = null, kind
 
 function chapterArticle(part, ep, html, headingHtml, extraClass = '') {
   // 題の行の印は「章id:title」（押すと題を直す欄へ）
-  const head = headingHtml != null ? `<h1 class="yk-chapter-title" data-kh-title="episode:${escapeHtml(ep.id)}">${headingHtml}</h1>\n` : '';
+  // 書き手（ep.credit）は題の下に一行。原稿に # の題がある章は、build の側で題の後ろに入れてある
+  const credit = headingHtml != null && ep.credit ? `<p class="kh-credit">${escapeHtml(ep.credit)}</p>\n` : '';
+  const head = headingHtml != null ? `<h1 class="yk-chapter-title" data-kh-title="episode:${escapeHtml(ep.id)}">${headingHtml}</h1>\n${credit}` : '';
   // 柱の章の題（string-set kh-chapter）。見出しの字（ルビ・強調つき）ではなく、目録の題の字で
   const running = `<div class="yk-running" data-yk-running="${escapeHtml(ep.runningTitle ?? ep.title ?? '')}"></div>`;
   return `<article class="yk-body${extraClass}" id="ch-${escapeHtml(ep.id)}" data-yk-part="${escapeHtml(part.id)}" data-kh-ep="${escapeHtml(ep.id)}">

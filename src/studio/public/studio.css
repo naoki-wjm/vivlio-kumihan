@@ -244,3 +244,5 @@ body.narrow #part-name, body.low #part-name {
 }
 body.narrow #to-list, body.low #to-list,
 body.narrow #to-settings, body.low #to-settings { display: none; }
+/* 本を通して見ている間（読むだけ）は、話を開きに行けるよう、スマホの形でも話の一覧への入口を出す */
+body.narrow.whole #to-list, body.low.whole #to-list { display: inline-block; }

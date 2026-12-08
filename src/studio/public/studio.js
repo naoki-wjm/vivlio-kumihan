@@ -194,7 +194,8 @@
     return document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
   }
 
-  const pageNo = (idx) => state.starts[state.partIndex] + idx;
+  // 前付け（扉・目次。編の選びの「扉・目次」＝partIndex -1）は 1 頁から
+  const pageNo = (idx) => (state.partIndex < 0 ? 1 : state.starts[state.partIndex]) + idx;
   const srcKey = (el) => {
     const [ep, line] = el.getAttribute('data-kh-src').split(':');
     return { ep, line: Number(line) };
@@ -350,8 +351,10 @@
       ui.nRoom.textContent = `この話の最後の頁 p.${pageNo(e.end.page)} は ${e.lastPageLines} 行で終わり、あと ${L.linesPerPage - e.lastPageLines} 行入る`;
     }
     ui.nEp.textContent = s.episode ? episodeText(s.episode) : '－';
-    ui.nPages.textContent = `${s.pages} 頁（p.${s.firstPage}〜p.${s.lastPage}、章扉を含む）`;
-    ui.nEnd.textContent = s.endLine == null ? '－' : `p.${pageNo(s.endPageIndex)} の ${s.endLine} 行目 ／ ${L.linesPerPage}`;
+    ui.nPages.textContent = state.partIndex < 0
+      ? `本全体 ${s.pages} 頁（扉から）`
+      : `${s.pages} 頁（p.${s.firstPage}〜p.${s.lastPage}、章扉を含む）`;
+    ui.nEnd.textContent = s.endLine == null || state.partIndex < 0 ? '－' : `p.${pageNo(s.endPageIndex)} の ${s.endLine} 行目 ／ ${L.linesPerPage}`;
     const b = state.baseline;
     if (b && s.endLine != null && b.endLine != null) {
       const total = (s.endPageIndex - b.endPageIndex) * L.linesPerPage + (s.endLine - b.endLine);
@@ -423,6 +426,8 @@
   }
 
   async function showPartNow(index, { keep = false } = {}, my) {
+    if (index < 0) return showFrontNow(keep, my);
+    document.body.classList.remove('whole');
     const part = state.book.parts[index];
     const prevEpage = state.epage;
     state.partIndex = index;
@@ -444,11 +449,30 @@
   }
 
   /**
+   * 本を通して見る（扉 → 扉と目次の間の頁 → 目次 → 各編）。目次の頁番号は指す先の編も読み込んでいないと決まらないので、
+   * 一冊まるごと読み込む。読むだけ（段落は開かない）
+   */
+  async function showFrontNow(keep, my) {
+    const prevEpage = state.epage;
+    state.partIndex = -1;
+    ui.part.value = '-1';
+    document.body.classList.add('whole');
+    ui.head.textContent = '本を通して見ている間は読むだけです。直す時は、上で編を選ぶか「一覧」から話を開いてください';
+    await load([...state.book.front, ...state.book.parts.flatMap((p) => [p.cover, p.body])], 1);
+    if (my !== state.showSeq) return false;
+    highlight();
+    state.stats = measure();
+    goToIndex(keep ? prevEpage : 0);
+    showNumbers();
+    return true;
+  }
+
+  /**
    * この編の各話が、見開きの組版で何頁の何行目から始まり、本文が何行あるかを数えてサーバーへ渡す。
    * 巻物（スマホの紙面）が、頁の目安の線を見開きと同じ所に引くのに使う。
    */
   async function reportEpisodes(index) {
-    if (index !== state.partIndex) return;
+    if (index < 0 || index !== state.partIndex) return;
     const pcs = containers();
     const eps = new Map(); // 話 id → { first:{page,line}, lines:Set }
     let irregular = 0;
@@ -689,6 +713,8 @@
 
   $('viewer').addEventListener('click', (e) => {
     const el = e.target.closest?.('[data-kh-src]');
+    // 本を通して見ている間は読むだけ（直すのは編を選んでから）
+    if (el && state.partIndex < 0) return;
     if (el && !state.busy) return openPara(el);
     const hd = e.target.closest?.('[data-kh-title]');
     if (hd && !state.busy) openTitle(hd);
@@ -773,6 +799,8 @@
     $('part-name').hidden = !state.book.parts.some((p) => p.canRename);
     $('to-list').href = BASE + '/maki';
     $('to-settings').href = BASE + '/settings';
+    // 編の選びの先頭は前付け（扉・目次）
+    ui.part.append(new Option('扉から通して', '-1'));
     state.book.parts.forEach((p, i) => ui.part.append(new Option(p.title, String(i))));
     ui.status.textContent = '頁数を数えています…';
     const firstShown = { at: null };

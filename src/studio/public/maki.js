@@ -9,7 +9,7 @@
   const ui = {
     list: $('list'), listBody: $('list-body'), scroll: $('scroll'), sheet: $('sheet'), paper: $('paper'), epHead: $('ep-head'), marks: $('marks'),
     title: $('ep-title'), saveState: $('save-state'), pos: $('pos'), total: $('total'),
-    toList: $('to-list'), toSpread: $('to-spread'), rubyBtn: $('ruby-btn'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'),
+    toList: $('to-list'), toSpread: $('to-spread'), epNav: $('ep-nav'), epPrev: $('ep-prev'), epNext: $('ep-next'), rubyBtn: $('ruby-btn'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'),
     rubyBox: $('ruby-box'), rubyBase: $('ruby-base'), rubyText: $('ruby-text'), rubyOk: $('ruby-ok'), rubyRemove: $('ruby-remove'), rubyCancel: $('ruby-cancel'), rubyAdjust: $('ruby-adjust'),
   };
   const SAVE_DELAY = 1200; // 手を止めてから保存までのミリ秒
@@ -559,10 +559,17 @@
       ui.saveState.textContent = '';
     }
     state.ep.partTitle = r.partTitle;
-    showEpisodeTitle(r.title);
+    state.ep.front = !!r.front;
+    if (r.front) {
+      // 扉と目次の間の頁（注意書きなど）：題を持たない
+      ui.title.textContent = '扉と目次の間の頁';
+      document.title = '扉と目次の間の頁 ― ビブリオ組版';
+    } else {
+      showEpisodeTitle(r.title);
+    }
     ui.epHead.textContent = r.title;
     // 題が本文の頭に見出しの注記として書いてある話は、題の行を重ねて出さない（直すのは本文の側）
-    ui.epHead.hidden = !!state.book.parts.flatMap((p) => p.episodes).find((e) => e.id === state.ep.id)?.inBody;
+    ui.epHead.hidden = r.front || !!state.book.parts.flatMap((p) => p.episodes).find((e) => e.id === state.ep.id)?.inBody;
     ui.epHead.contentEditable = PLAIN;
     ui.list.hidden = true;
     ui.scroll.hidden = false;
@@ -571,8 +578,29 @@
     fit();
     ui.scroll.scrollLeft = 0;
     ui.pos.textContent = '－';
-    ui.toSpread.hidden = false;
+    // 見開きは話の編を開くので、扉と目次の間の頁からは行かない（見開きの「扉から通して」で見る）
+    ui.toSpread.hidden = !!r.front;
+    // 前の話・次の話（扉と目次の間の頁 → 各部の話、の並び）
+    const seq = pageSequence();
+    const at = seq.indexOf(state.ep.id);
+    ui.epNav.hidden = at < 0;
+    ui.epPrev.disabled = at <= 0;
+    ui.epNext.disabled = at < 0 || at >= seq.length - 1;
     if (line != null) revealParagraph(paragraphAtLine(line));
+  }
+
+  /** 巻物で開ける物の並び：扉と目次の間の頁、続いて各部の話 */
+  const pageSequence = () => [
+    ...(state.book.frontPages ?? []).map((f) => f.id),
+    ...state.book.parts.flatMap((p) => p.episodes.map((e) => e.id)),
+  ];
+  async function openNeighbor(d) {
+    if (!state.ep || state.busy) return;
+    const seq = pageSequence();
+    const next = seq[seq.indexOf(state.ep.id) + d];
+    if (!next) return;
+    await openEpisode(next); // 今の話は openEpisode の頭で保存する
+    ui.scroll.scrollLeft = 0;
   }
 
   /** 見開きで見る：今カーソルの居る段落（無ければ画面に見えている最初の段落）の、編と頁へ */
@@ -590,9 +618,18 @@
   }
 
   async function showList() {
-    if (state.ep) { await saveHead(true); await save(); }
+    if (state.ep) {
+      await saveHead(true);
+      await save();
+      // 打った中身（注意書きの頁の名前など）を一覧に映すため、本の中身を読み直す
+      try {
+        const j = await fetch(`${BASE}/api/book`).then((r) => r.json());
+        if (!j.error) state.book = j;
+      } catch { /* 読めなければ前の中身のまま */ }
+    }
     state.ep = null;
     ui.toSpread.hidden = true;
+    ui.epNav.hidden = true;
     hideRuby();
     ui.scroll.hidden = true;
     ui.list.hidden = false;
@@ -650,6 +687,23 @@
         appendTrash(frag, true);
         ui.listBody.replaceChildren(frag);
         return;
+      }
+    }
+    // 扉と目次の間に頁を足す（どの本でも。原稿は写しの側に作る）。並べ替えのボタンの下
+    frag.append(addButton('＋ 注意書きの頁を足す（扉と目次の間）', 'front-pages', {}, 'add-front'));
+    // 扉と目次の間の頁（注意書きなど）。紙面の並びと同じく、部より前に
+    if (state.book.frontPages?.length) {
+      const h = document.createElement('h2');
+      h.textContent = '扉と目次の間の頁';
+      frag.append(h);
+      for (const f of state.book.frontPages) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'front-page';
+        b.dataset.ep = f.id;
+        b.textContent = f.label;
+        b.addEventListener('click', () => openEpisode(f.id));
+        frag.append(b);
       }
     }
     for (const part of state.book.parts) {
@@ -1172,6 +1226,8 @@
     }
   });
   ui.toList.addEventListener('click', showList);
+  ui.epPrev.addEventListener('click', () => openNeighbor(-1));
+  ui.epNext.addEventListener('click', () => openNeighbor(1));
   ui.toSpread.addEventListener('click', goToSpread);
   const setZoom = (z) => {
     state.zoom = Math.round(Math.max(0.5, Math.min(2, z)) * 10) / 10;

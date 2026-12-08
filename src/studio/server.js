@@ -14,7 +14,7 @@ import { rubyPadClass } from '../layout.js';
 import { episodeTitleShown } from '../fixed.js';
 import { readContentsAt, setTitle } from '../contents.js';
 import { exportForVault } from '../export.js';
-import { listTemplates, createBook, addEpisode, addPart, reorderBook, trashEpisode, restoreEpisode, removePart, trashList } from '../newbook.js';
+import { listTemplates, createBook, addEpisode, addPart, reorderBook, trashEpisode, restoreEpisode, removePart, trashList, addFrontPage } from '../newbook.js';
 import { readSettings, applySettings } from '../settings.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -122,6 +122,13 @@ function openBook(book, { browserLines }) {
   console.log(`  HTML 生成: ${sec(g.genMs)}s／${lineModeText(g.lineMode)}`);
 
   const epById = () => new Map(g.parts.flatMap((p) => p.episodes).map((ep) => [ep.id, ep]));
+  // 巻物で開ける物：話と、扉と目次の間の頁（注意書きなど。id は front-<番号>）
+  const pageById = () => new Map([...epById(), ...(g.front ?? []).map((fp) => [fp.id, fp])]);
+  /** 扉と目次の間の頁の一覧で見せる名前（本文の最初の字の並び） */
+  const frontLabel = (fp) => {
+    const first = String(fp.body ?? '').split(/\r?\n/).map((s) => s.replace(/［＃[^］]*］/g, '').trim()).find(Boolean) ?? '';
+    return first ? ([...first].length > 24 ? [...first].slice(0, 24).join('') + '…' : first) : '（まだ空）';
+  };
   const assertInCopy = (file) => {
     const p = path.resolve(file);
     if (!p.startsWith(copyDir + path.sep)) throw new Error(`写しの外には書きません: ${p}`);
@@ -169,6 +176,8 @@ function openBook(book, { browserLines }) {
         // inBody：題が本文の頭の見出しの注記として書いてある話（あとがき等）。巻物は題の行を重ねて出さない
         episodes: p.episodes.map((ep) => ({ id: ep.id, name: ep.name, title: ep.title, baseTitle: ep.baseTitle, inBody: (book.showEpisodeTitles ?? true) && String(ep.title ?? '') !== '' && !episodeTitleShown(book, ep) })),
       })),
+      // 扉と目次の間の頁（注意書きなど）。巻物の一覧から開いて直す
+      frontPages: (g.front ?? []).map((fp) => ({ id: fp.id, name: fp.name, label: frontLabel(fp) })),
       // 工房で作った本のゴミ箱（並びから外した話。原稿は本のフォルダの trash/）
       trash: book.native ? trashList(book) : [],
       source: { kind: g.source.kind, changedOriginals: report.filter((r) => r.status === 'original-changed').map((r) => r.name) },
@@ -198,15 +207,15 @@ function openBook(book, { browserLines }) {
     // 一話まるごと（巻物の画面）
     if (req.method === 'GET' && p === '/api/episode') {
       const id = url.searchParams.get('ep');
-      const ep = epById().get(id);
+      const ep = pageById().get(id);
       if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
       const part = g.parts.find((x) => x.episodes.includes(ep));
       const { body, bodyLine } = readEpisodeBody(ep.path);
-      return sendJson(res, 200, { ep: ep.id, title: ep.title, partTitle: part?.title ?? '', body, bodyLine, measured: readStarts()[ep.id] ?? null });
+      return sendJson(res, 200, { ep: ep.id, title: ep.title, partTitle: part?.title ?? '', body, bodyLine, measured: readStarts()[ep.id] ?? null, front: !!ep.front });
     }
     if (req.method === 'POST' && p === '/api/episode') {
       const body = JSON.parse(await readBody(req));
-      const ep = epById().get(body.ep);
+      const ep = pageById().get(body.ep);
       if (!ep) return sendJson(res, 404, { error: '話が見つかりません' });
       const file = assertInCopy(ep.path);
       const t0 = now();
@@ -249,6 +258,19 @@ function openBook(book, { browserLines }) {
       const ep = g.parts.flatMap((x) => x.episodes).find((x) => x.name === name);
       console.log('足した ' + book.slug + ' ' + (p === '/api/parts' ? '部と話 ' : '話 ') + name);
       return sendJson(res, 200, { ok: true, ep: ep?.id ?? null, book: bookInfo() });
+    }
+    // 扉と目次の間に頁（注意書きなど）を足す。原稿は写しの側に空で作り、本の設定の frontPages に足す。足した頁の id を返す
+    if (req.method === 'POST' && p === '/api/front-pages') {
+      let name;
+      try {
+        name = addFrontPage(book, copyDir);
+      } catch (e) {
+        return sendJson(res, 400, { error: String(e.message ?? e) });
+      }
+      g = generate(book, { source: 'copy', browserLines });
+      const fp = (g.front ?? []).find((x) => x.name === name);
+      console.log('注意書きの頁を足した ' + book.slug + ' ' + name);
+      return sendJson(res, 200, { ok: true, ep: fp?.id ?? null, book: bookInfo() });
     }
     // 並べ替え・ゴミ箱へ・戻す・空の部を消す（工房で作った本だけ）。どれも目録を書き換えてから組み直し、本の中身を返す
     if (req.method === 'POST' && ['/api/order', '/api/trash', '/api/restore', '/api/remove-part'].includes(p)) {

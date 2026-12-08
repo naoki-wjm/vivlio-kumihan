@@ -158,6 +158,29 @@ export function removePart(book, partId) {
   applyContents(book);
 }
 
+/**
+ * 扉と目次の間に頁（注意書きなど）を一つ足す。原稿は写しの置き場（copyDir）に空で作り、本の設定の frontPages の終わりに足す。
+ * 保管庫から読む本でも、作るのは写しの側だけ（元の原稿の場所には書かない）。book.json の前の中身は book.json.bak に控える
+ * @param {string} copyDir 写しの置き場
+ * @returns {string} 原稿のファイル名（拡張子なし）
+ */
+export function addFrontPage(book, copyDir) {
+  const file = path.join(book.configDir, 'book.json');
+  const before = fs.readFileSync(file, 'utf8');
+  const raw = JSON.parse(before);
+  const list = Array.isArray(raw.frontPages) ? raw.frontPages.map(String) : [];
+  let n = 1;
+  while (list.includes(`notice-${n}`) || fs.existsSync(path.join(copyDir, `notice-${n}.md`))) n++;
+  const name = `notice-${n}`;
+  fs.mkdirSync(copyDir, { recursive: true });
+  fs.writeFileSync(path.join(copyDir, `${name}.md`), '', { flag: 'wx' });
+  raw.frontPages = [...list, name];
+  fs.writeFileSync(file + '.bak', before);
+  fs.writeFileSync(file, JSON.stringify(raw, null, 2) + '\n');
+  book.frontPages = raw.frontPages;
+  return name;
+}
+
 /** ゴミ箱の中身（題は目録の控えから） */
 export function trashList(book) {
   const c = readContentsAt(book.configDir);

@@ -82,6 +82,17 @@ button {
 #bottom .tools button {
   padding: 6px 9px;
 }
+#bottom .tools[hidden] {
+  display: none;
+}
+/* 扉と目次の間の頁（注意書きなど）の一覧 */
+#list button.front-page {
+  color: #555;
+}
+#list button.add-front {
+  text-align: center;
+  font-size: 14px;
+}
 #pos {
   font-variant-numeric: tabular-nums;
 }

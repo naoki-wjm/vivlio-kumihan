@@ -75,15 +75,19 @@ export function tocHtml(book, parts, hrefOf) {
   const items = parts
     .filter((p) => !p.colophon) // 奥付の部は目次に載せない
     .map((p) => {
-      const eps = p.episodes
-        .filter((ep) => String(ep.title ?? '') !== '') // 題を持たない話（前付けの頁など）は目次に出さない
+      const titled = p.episodes.filter((ep) => String(ep.title ?? '') !== ''); // 題を持たない話（前付けの頁など）は目次に出さない
+      // 話が一つだけで、題が部の名前と同じ部（あとがき・既刊紹介など）は、話の行を重ねて出さない
+      const same = (a, b) => String(a ?? '').replace(/\s/g, '') === String(b ?? '').replace(/\s/g, '');
+      const shown = titled.length === 1 && same(titled[0].title, p.title) ? [] : titled;
+      const eps = shown
         .map((ep) => `<li class="kh-toc-episode"><a href="${hrefOf.episode(ep)}">${escapeHtml(ep.title)}</a></li>`)
         .join('\n');
-      return `<li class="kh-toc-part"><a href="${hrefOf.part(p)}">${escapeHtml(p.title)}</a>
+      // 中の話が無い部は入れ子を付けない（空の ol は電子書籍の目次の決まりに反する）
+      return `<li class="kh-toc-part"><a href="${hrefOf.part(p)}">${escapeHtml(p.title)}</a>${eps ? `
 <ol>
 ${eps}
 </ol>
-</li>`;
+` : ''}</li>`;
     })
     .join('\n');
   return page({

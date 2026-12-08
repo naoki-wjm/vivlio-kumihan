@@ -52,8 +52,13 @@ function printSummary(g) {
   for (const w of g.layout.warnings) console.log(`警告: ${w}`);
   const L = g.layout;
   const f = (n) => n.toFixed(2);
-  console.log(`版面: ${L.charsPerLine}字×${L.linesPerPage}行 文字${f(L.font)}mm 行送り${f(L.pitch)}mm 行長${f(L.lineLength)}mm 版面幅${f(L.glyphBlockWidth)}mm`);
-  console.log(`      天${f(L.top)} 地${f(L.bottom)} ノド${f(L.inner)} 小口${f(L.outer)}mm（@page の左右余白は ノド${f(L.pageInner)} 小口${f(L.pageOuter)}mm）`);
+  if (g.yoko) {
+    console.log(`版面（横書き・左綴じ）: 文字${f(L.font)}mm 行送り${f(L.pitch)}mm 版面${f(L.bodyWidth)}×${f(L.bodyHeight)}mm（目安 ${L.charsPerLine}字×${L.linesPerPage}行）`);
+    console.log(`      天${f(L.top)} 地${f(L.bottom)} ノド${f(L.inner)} 小口${f(L.outer)}mm`);
+  } else {
+    console.log(`版面: ${L.charsPerLine}字×${L.linesPerPage}行 文字${f(L.font)}mm 行送り${f(L.pitch)}mm 行長${f(L.lineLength)}mm 版面幅${f(L.glyphBlockWidth)}mm`);
+    console.log(`      天${f(L.top)} 地${f(L.bottom)} ノド${f(L.inner)} 小口${f(L.outer)}mm（@page の左右余白は ノド${f(L.pageInner)} 小口${f(L.pageOuter)}mm）`);
+  }
   if (g.warnings.length) {
     const byKind = Object.groupBy(g.warnings, (w) => w.kind);
     for (const [k, list] of Object.entries(byKind)) {
@@ -69,7 +74,9 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help || (!opts.book && !opts.studio && !opts.import)) {
     console.log(USAGE);
-    process.exit(opts.help ? 0 : 1);
+    // 引数が一つも無い時（npm run build だけ）は、使い方を出して普通に終わる
+    // （コミット前に npm run build を確かめる見張りが、本の無い呼び出しを「壊れている」と読まないよう）
+    process.exit(opts.help || process.argv.length <= 2 ? 0 : 1);
   }
 
   if (opts.import) {

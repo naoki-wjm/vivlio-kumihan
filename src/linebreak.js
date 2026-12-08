@@ -319,3 +319,16 @@ export function breakTokens(tokens, charsPerLine) {
   if (cur.length) flush();
   return lines;
 }
+
+/**
+ * 字数（縦式の「総文字数」に揃えた数え方）：原稿の字から、空白・改行・注記（［＃…］）・ルビの読みと記号（｜《》）・
+ * Markdown の斜体と太字の記号（*）を抜いて数える。ルビの親字・縦中横の字は数える。話の題は呼ぶ側で足す
+ */
+export function countChars(text) {
+  let s = String(text ?? '');
+  s = s.replace(/［＃[^］\n]*］/g, '');
+  s = s.replace(/[|｜]([^|｜《》\n]*)《[^》\n]*》/g, '$1');
+  s = s.replace(/《[^》\n]*》/g, '');
+  s = s.replace(/(?<!\*)(\*{1,3})(?![\s　*])([^*\n]+?)(?<![\s　])\1(?!\*)/g, '$2');
+  return [...s.replace(/[\s　]/g, '')].length;
+}

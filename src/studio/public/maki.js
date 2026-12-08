@@ -6,10 +6,16 @@
   const $ = (id) => document.getElementById(id);
   // 本の住所の頭（/b/<本のフォルダ名>）
   const BASE = (location.pathname.match(/^\/b\/[^/]+/) ?? [''])[0];
+  // 字数の数え方は鯖と同じ（src/linebreak.js の countChars。縦式の総文字数に揃える）
+  let countChars = null;
+  import('/lib/linebreak.js').then((m) => { countChars = m.countChars; if (state.ep) drawMarksSoon(); }).catch(() => {});
+  const fmtChars = (n) => `${n.toLocaleString('ja-JP')} 字`;
+  /** 話の一覧の中の、その話の控え（題・字数）。扉と目次の間の頁も */
+  const epInfo = (id) => state.book.parts.flatMap((p) => p.episodes).find((e) => e.id === id) ?? state.book.frontPages?.find((f) => f.id === id);
   const ui = {
     list: $('list'), listBody: $('list-body'), scroll: $('scroll'), sheet: $('sheet'), paper: $('paper'), epHead: $('ep-head'), marks: $('marks'),
     title: $('ep-title'), saveState: $('save-state'), pos: $('pos'), total: $('total'),
-    toList: $('to-list'), toSpread: $('to-spread'), epNav: $('ep-nav'), epPrev: $('ep-prev'), epNext: $('ep-next'), rubyBtn: $('ruby-btn'), tcyBtn: $('tcy-btn'), dashBtn: $('dash-btn'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'),
+    toList: $('to-list'), toSpread: $('to-spread'), epNav: $('ep-nav'), epPrev: $('ep-prev'), epNext: $('ep-next'), rubyBtn: $('ruby-btn'), tcyBtn: $('tcy-btn'), btBtn: $('bt-btn'), dashBtn: $('dash-btn'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'),
     rubyBox: $('ruby-box'), rubyBase: $('ruby-base'), rubyText: $('ruby-text'), rubyOk: $('ruby-ok'), rubyRemove: $('ruby-remove'), rubyCancel: $('ruby-cancel'), rubyAdjust: $('ruby-adjust'),
     figBtn: $('fig-btn'), figBox: $('fig-box'), figList: $('fig-list'), figFile: $('fig-file'), figMsg: $('fig-msg'),
     figPick: $('fig-pick'), figName: $('fig-name'), figDesc: $('fig-desc'), figOk: $('fig-ok'), figCancel: $('fig-cancel'),
@@ -92,6 +98,32 @@
     return frag;
   }
 
+  /** 縦中横の字（一升に収める塊。保存の時は元の字） */
+  function makeTcy(text) {
+    const c = document.createElement('span');
+    c.className = 'tcy';
+    c.contentEditable = 'false';
+    c.dataset.raw = text;
+    c.textContent = text.replace(/[！-～]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+    return c;
+  }
+
+  // 傍点の形（注記の名前 → CSS の text-emphasis-style。src/linebreak.js の形の名前と同じ並び）
+  const BOUTEN = {
+    傍点: 'sesame', 白ゴマ傍点: 'open sesame', 丸傍点: 'filled circle', 黒丸傍点: 'filled circle', 白丸傍点: 'open circle',
+    二重丸傍点: 'filled double-circle', 蛇の目傍点: 'open double-circle', 黒三角傍点: 'filled triangle', 白三角傍点: 'open triangle', ばつ傍点: '"×"',
+  };
+  /** 傍点の付いた字（塊。保存の時は元の字で、後ろの注記が点の形を持つ） */
+  function makeBouten(text, kind = '傍点') {
+    const c = document.createElement('span');
+    c.className = 'bt';
+    c.contentEditable = 'false';
+    c.dataset.raw = text;
+    c.textContent = text;
+    c.style.textEmphasisStyle = c.style.webkitTextEmphasisStyle = BOUTEN[kind] ?? 'sesame';
+    return c;
+  }
+
   function renderPlain(text) {
     const frag = document.createDocumentFragment();
     let last = 0;
@@ -112,12 +144,13 @@
         const prev = frag.lastChild;
         if (tcy && prev?.nodeType === Node.TEXT_NODE && prev.data.endsWith(tcy[1])) {
           prev.data = prev.data.slice(0, -tcy[1].length);
-          const c = document.createElement('span');
-          c.className = 'tcy';
-          c.contentEditable = 'false';
-          c.dataset.raw = tcy[1];
-          c.textContent = tcy[1].replace(/[！-～]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
-          frag.append(c);
+          frag.append(makeTcy(tcy[1]));
+        }
+        // 傍点の注記（…字［＃「字」に傍点］）：直前の字に紙と同じ形の点を付けて見せる（保存の時は元の字）
+        const bt = m[7].match(/^［＃「([^」]+)」に(.*傍点)］$/);
+        if (bt && BOUTEN[bt[2]] && prev?.nodeType === Node.TEXT_NODE && prev.data.endsWith(bt[1])) {
+          prev.data = prev.data.slice(0, -bt[1].length);
+          frag.append(makeBouten(bt[1], bt[2]));
         }
         const s = document.createElement('span');
         s.className = 'note';
@@ -362,7 +395,14 @@
     }
     ui.marks.replaceChildren(frag);
     ui.paper.style.backgroundImage = 'none'; // CSS の等間隔の線（maki.css）の代わりに、上の線を使う
-    ui.total.textContent = `この話 ${text} 行（${asPages(text)}）`;
+    // 字数：本文（打っている今の中身）＋題（本文に見出しとして書いてある話・扉と目次の間の頁は足さない）。一覧の数え方と同じ
+    let chars = '';
+    if (countChars) {
+      const info = epInfo(state.ep.id);
+      const n = countChars(serializeBody()) + (info && !info.inBody && !info.label ? countChars(info.title) : 0);
+      chars = `・${fmtChars(n)}`;
+    }
+    ui.total.textContent = `この話 ${text} 行（${asPages(text)}）${chars}`;
   }
 
   // ---- 今どこ ----
@@ -589,7 +629,7 @@
     ui.scroll.hidden = false;
     document.getElementById('bottom').hidden = false;
     ui.rubyBtn.disabled = false;
-    ui.tcyBtn.disabled = ui.dashBtn.disabled = false;
+    ui.tcyBtn.disabled = ui.btBtn.disabled = ui.dashBtn.disabled = false;
     hideFig();
     ui.figBtn.hidden = state.readOnly; // 読むだけで開いた話には出さない
     ui.figBtn.disabled = false;
@@ -657,7 +697,7 @@
     document.getElementById('bottom').hidden = true;
     ui.rubyBtn.disabled = true;
     ui.figBtn.disabled = true;
-    ui.tcyBtn.disabled = ui.dashBtn.disabled = true;
+    ui.tcyBtn.disabled = ui.btBtn.disabled = ui.dashBtn.disabled = true;
     ui.title.textContent = state.book.title;
     ui.pos.textContent = '－';
     ui.total.textContent = '';
@@ -698,6 +738,13 @@
     st.href = BASE + '/settings';
     st.textContent = '本の設定';
     frag.append(st);
+    // 一冊の字数（扉と目次の間の頁と、各部の話の合計。縦式の総文字数に揃えた数え方）
+    const bookChars = (state.book.frontPages ?? []).reduce((a, f) => a + (f.chars ?? 0), 0)
+      + state.book.parts.reduce((a, p) => a + p.episodes.reduce((b, e) => b + (e.chars ?? 0), 0), 0);
+    const bc = document.createElement('div');
+    bc.className = 'book-chars';
+    bc.textContent = `一冊 ${fmtChars(bookChars)}（空白・改行・ルビの読み・注記は数えない。話の題は数える）`;
+    frag.append(bc);
     if (state.book.native) {
       // 工房で作った本：並べ替えとゴミ箱のモードの出入り
       const rb = document.createElement('button');
@@ -771,6 +818,12 @@
         h.textContent = part.title;
         head.append(h);
       }
+      const partChars = part.episodes.reduce((a, e) => a + (e.chars ?? 0), 0);
+      const pc = document.createElement('span');
+      pc.className = 'chars';
+      pc.textContent = fmtChars(partChars);
+      pc.title = 'この部の字数（空白・改行・ルビの読み・注記は数えない。話の題は数える）';
+      head.append(pc);
       frag.append(head);
       if (part.coverShown === false && !part.colophon) {
         const st = document.createElement('label');
@@ -794,6 +847,12 @@
         b.dataset.ep = ep.id;
         b.innerHTML = `<span class="num">${String(i + 1).padStart(2, '0')}</span>`;
         b.append(ep.title || '（題なし）');
+        if (ep.chars != null) {
+          const c = document.createElement('span');
+          c.className = 'chars';
+          c.textContent = fmtChars(ep.chars);
+          b.append(c);
+        }
         b.addEventListener('click', () => openEpisode(ep.id));
         frag.append(b);
       });
@@ -1198,31 +1257,33 @@
     drawMarksSoon();
   }
 
-  // ---- 縦中横・ダッシュ ----
-  // 縦中横：選んだ字（1〜4 字）を、紙面と同じく一升に収めて見せ、後ろに注記 ［＃「…」は縦中横］ を置く（保存すると注記の字のまま原稿に入る）
-  function applyTcy() {
+  // ---- 縦中横・傍点・ダッシュ ----
+  // 選んだ字を一つの塊にして見せ（縦中横は一升に、傍点は点を付けて）、後ろに注記を置く（保存すると注記の字のまま原稿に入る）
+  //   縦中横：［＃「…」は縦中横］（1〜4 字）／傍点：［＃「…」に傍点］（一行の字数まで）
+  const applyTcy = () => applyMark('tcy');
+  const applyBouten = () => applyMark('bt');
+  function applyMark(kind) {
     if (state.readOnly || !state.ep) return;
+    const name = kind === 'tcy' ? '縦中横' : '傍点';
     const at = scrollNow();
     const range = currentRange();
-    if (!range || range.collapsed) { flash('縦中横にする字を選んでください'); return; }
+    if (!range || range.collapsed) { flash(`${name}にする字を選んでください`); return; }
     const p1 = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement).closest('p');
     const p2 = (range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement).closest('p');
     const frag = range.cloneContents();
-    const text = frag.textContent;
-    if (!p1 || p1 !== p2 || frag.querySelector('[data-raw]') || /[「」［］＃\n]/.test(text)) {
+    const text = frag.textContent.replace(/​/g, '');
+    // 折れ目の印（kh-brk）は字を持たないので、またいでよい
+    if (!p1 || p1 !== p2 || frag.querySelector('[data-raw]:not(.kh-brk)') || /[「」［］＃\n]/.test(text) || !text) {
       flash('一つの段落の中の、ルビや注記の無い字を選んでください');
       return;
     }
-    if ([...text].length > 4) { flash('縦中横は 4 字までにしてください'); return; }
-    const c = document.createElement('span');
-    c.className = 'tcy';
-    c.contentEditable = 'false';
-    c.dataset.raw = text;
-    c.textContent = text.replace(/[！-～]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+    const max = kind === 'tcy' ? 4 : state.book.layout.charsPerLine;
+    if ([...text].length > max) { flash(`${name}は ${max} 字までにしてください`); return; }
+    const c = kind === 'tcy' ? makeTcy(text) : makeBouten(text);
     const note = document.createElement('span');
     note.className = 'note';
     note.contentEditable = 'false';
-    note.dataset.raw = '［＃「' + text + '」は縦中横］';
+    note.dataset.raw = kind === 'tcy' ? `［＃「${text}」は縦中横］` : `［＃「${text}」に傍点］`;
     note.textContent = note.dataset.raw;
     range.deleteContents();
     range.insertNode(note);
@@ -1445,9 +1506,10 @@
     requestAnimationFrame(showPos);
   });
   // ボタンを押しても紙面の選択が消えないように
-  for (const b of [ui.rubyBtn, ui.tcyBtn, ui.dashBtn, ui.zoomIn, ui.zoomOut]) b.addEventListener('mousedown', (e) => e.preventDefault());
+  for (const b of [ui.rubyBtn, ui.tcyBtn, ui.btBtn, ui.dashBtn, ui.zoomIn, ui.zoomOut]) b.addEventListener('mousedown', (e) => e.preventDefault());
   ui.rubyBtn.addEventListener('click', openRubyForSelection);
   ui.tcyBtn.addEventListener('click', applyTcy);
+  ui.btBtn.addEventListener('click', applyBouten);
   ui.dashBtn.addEventListener('click', insertDash);
   ui.figBtn.addEventListener('mousedown', (e) => e.preventDefault()); // 紙面のカーソルを残す
   ui.figBtn.addEventListener('click', () => { if (ui.figBox.hidden) openFig(); else hideFig(); });

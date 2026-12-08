@@ -12,6 +12,7 @@ import { loadManuscripts } from '../manuscript.js';
 import { copyDirOf, ensureCopy, replaceLines, readLines, readBody as readEpisodeBody, replaceBody } from '../source.js';
 import { rubyPadClass } from '../layout.js';
 import { episodeTitleShown } from '../fixed.js';
+import { countChars } from '../linebreak.js';
 import { readContentsAt, setTitle } from '../contents.js';
 import { exportForVault } from '../export.js';
 import { listTemplates, createBook, addEpisode, addPart, reorderBook, trashEpisode, restoreEpisode, removePart, trashList, addFrontPage, removeFrontPage } from '../newbook.js';
@@ -222,10 +223,15 @@ function openBook(book, { browserLines }) {
         start: partStartOf(book, p),
         body: `${base}/book/${g.ownLines ? h.fixed(p) : h.body(p)}`,
         // inBody：題が本文の頭の見出しの注記として書いてある話（あとがき等）。巻物は題の行を重ねて出さない
-        episodes: p.episodes.map((ep) => ({ id: ep.id, name: ep.name, title: ep.title, baseTitle: ep.baseTitle, inBody: (book.showEpisodeTitles ?? true) && String(ep.title ?? '') !== '' && !episodeTitleShown(book, ep) })),
+        episodes: p.episodes.map((ep) => {
+          const inBody = (book.showEpisodeTitles ?? true) && String(ep.title ?? '') !== '' && !episodeTitleShown(book, ep);
+          // 字数：本文に、題（本文に見出しとして書いてある話は本文の側で数えるので足さない）を足す。縦式の総文字数に揃える
+          const chars = countChars(ep.body) + (inBody ? 0 : countChars(ep.title));
+          return { id: ep.id, name: ep.name, title: ep.title, baseTitle: ep.baseTitle, inBody, chars };
+        }),
       })),
       // 扉と目次の間の頁（注意書きなど）。巻物の一覧から開いて直す
-      frontPages: (g.front ?? []).map((fp) => ({ id: fp.id, name: fp.name, label: frontLabel(fp) })),
+      frontPages: (g.front ?? []).map((fp) => ({ id: fp.id, name: fp.name, label: frontLabel(fp), chars: countChars(fp.body) })),
       // 工房で作った本のゴミ箱（並びから外した話。原稿は本のフォルダの trash/）
       trash: book.native ? trashList(book) : [],
       source: { kind: g.source.kind, changedOriginals: report.filter((r) => r.status === 'original-changed').map((r) => r.name) },

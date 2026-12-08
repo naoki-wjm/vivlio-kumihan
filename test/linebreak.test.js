@@ -257,3 +257,14 @@ describe('続いたダッシュ（決まり 5）', () => {
     assert.deepEqual(lines('——————————', 4), ['————', '————', '——']);
   });
 });
+
+describe('字数（縦式の総文字数に揃える）', () => {
+  test('空白・改行・注記・ルビの読みと記号・斜体の記号は数えない', async () => {
+    const { countChars } = await import('../src/linebreak.js');
+    assert.equal(countChars('　あい\nう'), 3);
+    assert.equal(countChars('｜漢字《かんじ》と|字《じ》と勿論《もちろん》'), 7);
+    assert.equal(countChars('18［＃「18」は縦中横］年［＃改ページ］'), 3);
+    assert.equal(countChars('*あい*と**う**'), 4);
+    assert.equal(countChars(''), 0);
+  });
+});

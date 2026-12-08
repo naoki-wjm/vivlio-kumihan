@@ -678,3 +678,26 @@ body.ro-dragging * {
     justify-content: flex-end;
   }
 }
+
+/* 字数（一覧の話の行の右・部の名前の右・書名の下） */
+#list .chars {
+  float: right;
+  margin-left: 8px;
+  color: #888;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#list .part-head .chars {
+  float: none;
+  flex: none;
+}
+#list .book-chars {
+  color: #888;
+  font-size: 12px;
+  margin: 4px 0 8px;
+}
+/* 傍点（巻物の紙面。紙と同じく行の右＝縦書きの上に） */
+#paper .bt {
+  -webkit-text-emphasis-position: over right;
+  text-emphasis-position: over right;
+}

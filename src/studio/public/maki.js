@@ -119,6 +119,13 @@
         s.contentEditable = 'false';
         s.dataset.raw = m[7];
         s.textContent = m[7];
+        // 絵の注記（［＃説明（ファイル名.jpg、横W×縦H）入る］）は、札にして「絵：説明」だけ見せる。全文は title に（保存の時は元の字）
+        const fig = m[7].match(/^［＃(.*?)（([^、）]+\.(?:png|jpe?g|gif|webp|svg))(?:、[^）]*)?）入る］$/i);
+        if (fig) {
+          s.classList.add('fig');
+          s.textContent = `絵：${fig[1] || fig[2]}`;
+          s.title = m[7];
+        }
         frag.append(s);
       } else frag.append(m[0]);
       last = m.index + m[0].length;
@@ -697,22 +704,72 @@
       h.textContent = '扉と目次の間の頁';
       frag.append(h);
       for (const f of state.book.frontPages) {
+        const row = document.createElement('div');
+        row.className = 'front-row';
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'front-page';
         b.dataset.ep = f.id;
         b.textContent = f.label;
         b.addEventListener('click', () => openEpisode(f.id));
-        frag.append(b);
+        // 外す：押し間違えないよう二度押し（一度目で「もう一度で外す」に変わり、3 秒で元に戻る）。原稿は trash/ へ移すだけ
+        let armed = null;
+        const del = smallButton('🗑', 'この頁を外す（もう一度押すと外れる。原稿は本のフォルダの trash へ）', false, () => {
+          if (!armed) {
+            del.textContent = 'もう一度で外す';
+            del.classList.add('armed');
+            armed = setTimeout(() => { armed = null; del.textContent = '🗑'; del.classList.remove('armed'); }, 3000);
+            return;
+          }
+          clearTimeout(armed);
+          postBook('remove-front-page', { id: f.id });
+        }, 'ro-trash');
+        row.append(b, del);
+        frag.append(row);
       }
     }
     for (const part of state.book.parts) {
+      // 部の名前の頭のチェック：章扉の頁を出すか（本の既定は本の設定で）。外した部は始まり方を選べる
+      const head = document.createElement('div');
+      head.className = 'part-head';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'cover-check';
+      cb.checked = part.coverShown !== false;
+      cb.title = 'この部の頭に章扉の頁を出す';
+      cb.setAttribute('aria-label', cb.title);
+      cb.addEventListener('change', () => postBook('part-cover', { id: part.id, show: cb.checked }));
+      // 奥付の部（最後の部で、部も話も「奥付」）は章扉を出さない決まりなので、チェックの代わりに印だけ
+      if (part.colophon) {
+        const tag = document.createElement('span');
+        tag.className = 'colophon-tag';
+        tag.textContent = '奥付';
+        tag.title = '最後の部で、部も話も「奥付」なので、目次・章扉・柱・題を出しません（ノンブルは出ます）';
+        head.append(tag);
+      } else head.append(cb);
       if (part.canRename) {
-        frag.append(titleInput('t-part', 'part', part.id, part, '部の名前'));
+        head.append(titleInput('t-part', 'part', part.id, part, '部の名前'));
       } else {
         const h = document.createElement('h2');
         h.textContent = part.title;
-        frag.append(h);
+        head.append(h);
+      }
+      frag.append(head);
+      if (part.coverShown === false && !part.colophon) {
+        const st = document.createElement('label');
+        st.className = 'part-start';
+        st.append('章扉なし・本文の始まり ');
+        const sel = document.createElement('select');
+        for (const [v, t] of [['verso', '見開きの右（偶数頁）から'], ['recto', '改丁（奇数頁）から'], ['page', '前の頁の次から']]) {
+          const o = document.createElement('option');
+          o.value = v;
+          o.textContent = t;
+          sel.append(o);
+        }
+        sel.value = part.start ?? 'verso';
+        sel.addEventListener('change', () => postBook('part-cover', { id: part.id, start: sel.value }));
+        st.append(sel);
+        frag.append(st);
       }
       part.episodes.forEach((ep, i) => {
         const b = document.createElement('button');
@@ -764,7 +821,7 @@
       const j = await res.json();
       if (!res.ok) throw new Error(j.error ?? res.statusText);
       state.book = j.book;
-      ui.saveState.textContent = { order: '並びを保存しました', trash: 'ゴミ箱へ移しました（下のゴミ箱から戻せます）', restore: 'ゴミ箱から戻しました', 'remove-part': '空の部を消しました' }[what] ?? '';
+      ui.saveState.textContent = { order: '並びを保存しました', trash: 'ゴミ箱へ移しました（下のゴミ箱から戻せます）', restore: 'ゴミ箱から戻しました', 'remove-part': '空の部を消しました', 'remove-front-page': '注意書きの頁を外しました（原稿は trash に）', 'part-cover': '章扉の出し方を変えました' }[what] ?? '';
     } catch (e) {
       ui.saveState.textContent = `出来ません: ${e.message}`;
     }

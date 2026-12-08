@@ -132,3 +132,16 @@
 .kh-body.break-verso .kh-episode + .kh-episode {
   break-before: verso;
 }
+
+/* 章扉を出さない本（本の設定 showPartCovers: false）：編の本文は偶数頁（見開きの右）から。
+   章扉の次の頁と同じ側なので、道具（src/fixed.js）が数える改丁・改見開きの白頁は章扉のある本と変わらない */
+.kh-body.kh-part-start {
+  break-before: verso;
+}
+/* 章扉の無い部を改丁（奇数頁）から・次の頁から始める（本の設定 partStart） */
+.kh-body.kh-part-start-recto {
+  break-before: recto;
+}
+.kh-body.kh-part-start-page {
+  break-before: page;
+}

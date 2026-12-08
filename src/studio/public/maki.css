@@ -86,8 +86,22 @@ button {
   display: none;
 }
 /* 扉と目次の間の頁（注意書きなど）の一覧 */
-#list button.front-page {
+#list .front-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#list .front-row button.front-page {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: #555;
+}
+#list button.ro-btn.armed {
+  color: #a33;
+  border-color: #a33;
 }
 #list button.add-front {
   text-align: center;
@@ -195,6 +209,17 @@ button {
 }
 #paper .note {
   color: #888;
+}
+/* 絵の注記の札：紙ではそこで頁を改めて絵を一頁に置く */
+#paper .note.fig {
+  display: inline-block;
+  padding: 0.3em 0.15em;
+  border: 1px solid #b9ad8f;
+  border-radius: 4px;
+  background: #fbf7ec;
+  color: #6b5d3a;
+  font-size: 0.8em;
+  line-height: 1.3;
 }
 #marks {
   position: absolute;
@@ -318,6 +343,45 @@ a.button {
   font-size: 14px;
   color: #666;
   margin: 16px 0 6px;
+}
+/* 部の名前の頭の、章扉を出すかのチェック */
+#list .part-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#list .part-head > input.t-edit,
+#list .part-head > h2 {
+  flex: 1;
+  min-width: 0;
+}
+#list .part-head input.cover-check {
+  width: 20px;
+  height: 20px;
+  margin: 10px 0 0;
+  flex: none;
+  accent-color: #8a7f66;
+}
+#list .part-head .colophon-tag {
+  flex: none;
+  margin-top: 10px;
+  padding: 1px 6px;
+  font-size: 11px;
+  color: #6b5d3a;
+  border: 1px solid #b9ad8f;
+  border-radius: 4px;
+  background: #fbf7ec;
+}
+#list label.part-start {
+  display: block;
+  font-size: 12px;
+  color: #777;
+  margin: -2px 0 6px 28px;
+}
+#list label.part-start select {
+  font: inherit;
+  font-size: 13px;
+  padding: 2px 4px;
 }
 
 /* 話・部を足すボタン（工房で作った本の一覧） */

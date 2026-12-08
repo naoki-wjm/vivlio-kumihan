@@ -117,6 +117,7 @@ export function generate(book, opts = {}) {
   const t0 = now();
   const src = resolveSourceDir(book, opts.source ?? 'auto');
   const { parts, orderSource } = loadManuscripts(book, warn, src.dir);
+  markColophon(parts);
   const outDir = path.join(ROOT, 'out', book.slug);
   const htmlDir = path.join(outDir, 'html');
   const layout = computeLayout(book.layout);
@@ -162,6 +163,11 @@ export function generate(book, opts = {}) {
   const figureHtml = (fig, srcAt, o) => figurePageHtml(figureOf(fig), srcAt, o);
   const flowFigure = (fig, mark) => figurePageHtml(figureOf(fig), (mark.match(/data-kh-src="([^"]*)"/) ?? [])[1], {});
   const runningEpisode = runningUses(book, 'episode');
+  // 章扉を出すか（本の設定 showPartCovers。既定 true）。出さない本は、部の頭の章扉の頁（字の章扉も絵の章扉も）を作らず、
+  // 編の本文を偶数頁（見開きの右）から始める（themes/print.css の .kh-part-start）。目次の部の名前は本文の頭を指す
+  const covers = partCoversShown(book);
+  const coverOf = (p) => partCoverShown(book, p);
+  const anyBare = parts.some((p) => !coverOf(p));
 
   // 扉の絵
   let titleImg = null;
@@ -190,10 +196,23 @@ export function generate(book, opts = {}) {
     front.push(fp);
   }
 
-  w('front-toc.html', tocHtml(book, parts, hrefOf));
+  // 目次の部の名前が指す先：章扉。章扉を出さない本は編の本文の頭（自前の折り返しの紙と画面は道具が割った版、電子は段落の版）
+  // 部ごとに決まる（本の設定 partCoverPages が showPartCovers より強い）
+  let tocFlow = false;
+  w('front-toc.html', tocHtml(book, parts, { ...hrefOf, part: (p) => (coverOf(p) ? hrefOf.part(p) : own ? hrefOf.fixed(p) : hrefOf.body(p)) }));
+  if (own && anyBare) {
+    w('front-toc-flow.html', tocHtml(book, parts, { ...hrefOf, part: (p) => (coverOf(p) ? hrefOf.part(p) : hrefOf.body(p)) }));
+    tocFlow = true;
+  }
+  // 章扉の無い部の始まり方（本の設定 partStart。既定は見開きの右＝偶数頁）
+  const startClassOf = (p) => (coverOf(p) ? '' : { verso: 'kh-part-start', recto: 'kh-part-start-recto', page: 'kh-part-start-page' }[partStartOf(book, p)]);
+  // 自前の折り返しの時、編の本文の最初の頁が奇数頁か。次の頁から始める部は、前の編の終わりから数える（前が分からなければ偶数頁とみなす）
+  let prevEndOdd = null;
+  const lastPart = parts[parts.length - 1];
   for (const p of parts) {
     let coverSrc = null;
-    const cover = p.cover ?? book.partCovers?.[p.id];
+    const startClass = startClassOf(p);
+    const cover = coverOf(p) ? p.cover ?? book.partCovers?.[p.id] : null;
     if (cover) {
       const img = copyImage(path.resolve(book.configDir, cover));
       if (!img) warn('figure-missing', `部「${p.title}」の章扉の絵が見つかりません（${cover}）。字の章扉で組みます`);
@@ -204,7 +223,7 @@ export function generate(book, opts = {}) {
         p.coverSize = img.size;
       }
     }
-    w(hrefOf.part(p), partCoverHtml(book, p, coverSrc));
+    if (coverOf(p)) w(hrefOf.part(p), partCoverHtml(book, p, coverSrc));
     const eps = p.episodes.map((ep) => {
       const paragraphs = bodyToHtml(ep.body, {
         blankLines: book.blankLines,
@@ -216,14 +235,19 @@ export function generate(book, opts = {}) {
       ep.paragraphs = paragraphs.length;
       return { ep, paragraphs };
     });
-    w(hrefOf.body(p), partBodyHtml(book, p, eps));
+    w(hrefOf.body(p), partBodyHtml(book, p, eps, { extraClass: startClass }));
     // 一話だけを組む試し用（--only 話id）。頁の位置は本番と違う
     for (const e of eps) w(hrefOf.single(e.ep), partBodyHtml(book, p, [e]));
     // 自前の折り返し：行と頁を道具が決めた本文。紙と見開きの画面だけが使う（電子は今まで通りの段落）
     if (own) {
-      // 編の本文は、奇数頁の章扉の次（偶数頁）から始まる。改丁・改見開きの白頁は、それを前提に道具が数える
-      const plan = planPart(book, layout, p, { runningEpisode });
-      w(hrefOf.fixed(p), fixedPartBodyHtml(book, p, plan, figureHtml));
+      // 編の本文は、奇数頁の章扉の次（偶数頁）から始まる（章扉を出さない本も偶数頁から）。改丁・改見開きの白頁は、それを前提に道具が数える
+      const st = coverOf(p) ? 'verso' : partStartOf(book, p);
+      const firstPageOdd = st === 'recto' ? true : st === 'page' && prevEndOdd !== null ? !prevEndOdd : false;
+      const plan = planPart(book, layout, p, { runningEpisode, firstPageOdd });
+      prevEndOdd = (plan.pages.length % 2 === 1) === firstPageOdd;
+      // 本の最後の頁（奥付など）は柱を出さない（本の設定 lastPageRunning: "none"）
+      const lastPage = p === lastPart && book.lastPageRunning === 'none';
+      w(hrefOf.fixed(p), fixedPartBodyHtml(book, p, plan, figureHtml, { extraClass: startClass, lastPage }));
       (plans ??= {})[p.id] = planSummary(plan);
       // 一話だけを組む時（--only 話id）は、その話だけの版も（1 頁目＝奇数頁から始まる）
       for (const e of eps) if (e.ep.id === opts.only) w(hrefOf.singleFixed(e.ep), fixedPartBodyHtml(book, p, planPart(book, layout, { ...p, episodes: [e.ep] }, { partHeading: false, firstPageOdd: true, runningEpisode }), figureHtml));
@@ -256,7 +280,7 @@ export function generate(book, opts = {}) {
     { rel: 'contents', path: 'front-toc.html', title: book.tocTitle ?? '目次' },
   ];
   const partEntries = (p) => [
-    { path: hrefOf.part(p), title: p.title },
+    ...(coverOf(p) ? [{ path: hrefOf.part(p), title: p.title }] : []),
     { path: hrefOf.body(p), title: p.title },
   ];
   if (opts.only) {
@@ -271,7 +295,42 @@ export function generate(book, opts = {}) {
 
   // front: 扉と目次の間の頁（{ id, name, path, href, fixedHref? }。画面の前付けの並びは 扉 → これ → 目次）
   // figures: 本文の中の絵（{ file, cls, exists, src? }）
-  return { parts, orderSource, warnings, outDir, htmlDir, layout, entries, scope, genMs, written, source: src, hrefOf, lineMode, ownLines: own, front, figures: [...figures.values()] };
+  // covers: 章扉を出すか。tocFlow: 電子は目次を front-toc-flow.html に差し替える（章扉を出さない本の、段落の版を指す目次）
+  return { parts, orderSource, warnings, outDir, htmlDir, layout, entries, scope, genMs, written, source: src, hrefOf, lineMode, ownLines: own, front, figures: [...figures.values()], covers, tocFlow };
+}
+
+/** 部の頭に章扉の頁を出すか（本の設定 showPartCovers。書かなければ出す） */
+export function partCoversShown(book) {
+  return book.showPartCovers !== false;
+}
+
+/**
+ * 奥付の部：本の最後の部の名前が「奥付」で、その中の話の題もみな「奥付」の時（空白は見ない）。印 colophon を部と話に付ける。
+ * 奥付の部は目次に載せず、章扉・柱・部の名前の行・話の題の行を出さない（ノンブルは出す）。始まりは前の頁の次から
+ */
+export function markColophon(parts) {
+  const norm = (s) => String(s ?? '').replace(/[\s　]/g, '');
+  const last = parts[parts.length - 1];
+  const yes = !!last && norm(last.title) === '奥付' && last.episodes.length > 0 && last.episodes.every((ep) => norm(ep.title) === '奥付');
+  for (const p of parts) {
+    p.colophon = yes && p === last;
+    for (const ep of p.episodes) ep.colophon = p.colophon;
+  }
+  return parts;
+}
+
+/** その部の頭に章扉を出すか。部ごとの指定（本の設定 partCoverPages: { 部のid: true|false }）が無ければ本の既定。奥付の部は出さない */
+export function partCoverShown(book, part) {
+  if (part.colophon) return false;
+  const v = book.partCoverPages?.[String(part.id)];
+  return typeof v === 'boolean' ? v : partCoversShown(book);
+}
+
+/** 章扉の無い部の始まり方（本の設定 partStart: { 部のid: "verso"|"recto"|"page" }）。verso＝見開きの右（偶数頁・既定）/ recto＝改丁（奇数頁）/ page＝次の頁 */
+export function partStartOf(book, part) {
+  if (part.colophon) return 'page';
+  const v = book.partStart?.[String(part.id)];
+  return ['verso', 'recto', 'page'].includes(v) ? v : 'verso';
 }
 
 /**
@@ -308,7 +367,9 @@ export function writeConfig(book, g, format) {
     ...g.parts.map((p) => [g.hrefOf.body(p), g.hrefOf.fixed(p)]),
     ...g.parts.flatMap((p) => p.episodes).map((ep) => [g.hrefOf.single(ep), g.hrefOf.singleFixed(ep)]),
   ]);
-  const entries = fixed ? g.entries.map((e) => (toFixed.has(e.path) ? { ...e, path: toFixed.get(e.path) } : e)) : g.entries;
+  // 章扉を出さない本の電子は、段落の版を指す目次に
+  const swap = fixed ? toFixed : format !== 'pdf' && g.tocFlow ? new Map([['front-toc.html', 'front-toc-flow.html']]) : new Map();
+  const entries = g.entries.map((e) => (swap.has(e.path) ? { ...e, path: swap.get(e.path) } : e));
   // --browser-lines で組んだ紙は名前で分ける（既定の紙を上書きしない）
   const asked = format === 'pdf' && !!g.lineMode.asked;
   const suffix = `${g.scope === 'all' ? '' : `.${g.scope}`}${asked ? '.browser-lines' : ''}`;

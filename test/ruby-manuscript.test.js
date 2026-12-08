@@ -29,6 +29,9 @@ describe('convertInline', () => {
     convertInline('あ［＃謎］', (k) => w.push(k));
     assert.deepEqual(w, ['stray-ruby-bracket', 'unknown-note']);
   });
+  test('ルビの付いた見出しの注記も見出しの大きさに（注記の「…」はルビを外した字で照らし、ルビは残す）', () => {
+    assert.equal(convertInline('|見出《みだし》［＃「見出」は中見出し］'), '<span class="kh-note-hd kh-hd-medium"><ruby>見出<rt>みだし</rt></ruby></span>');
+  });
   test('HTML の字は逃がす', () => {
     assert.equal(convertInline('<a>&"'), '&lt;a&gt;&amp;&quot;');
     assert.equal(escapeHtml('<"&>'), '&lt;&quot;&amp;&gt;');

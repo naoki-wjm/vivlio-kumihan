@@ -7,15 +7,15 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { ROOT, now, sec, loadBook, generate, hrefFor, lineModeText } from '../build.js';
+import { ROOT, now, sec, loadBook, generate, hrefFor, lineModeText, partCoverShown, partStartOf } from '../build.js';
 import { loadManuscripts } from '../manuscript.js';
 import { copyDirOf, ensureCopy, replaceLines, readLines, readBody as readEpisodeBody, replaceBody } from '../source.js';
 import { rubyPadClass } from '../layout.js';
 import { episodeTitleShown } from '../fixed.js';
 import { readContentsAt, setTitle } from '../contents.js';
 import { exportForVault } from '../export.js';
-import { listTemplates, createBook, addEpisode, addPart, reorderBook, trashEpisode, restoreEpisode, removePart, trashList, addFrontPage } from '../newbook.js';
-import { readSettings, applySettings } from '../settings.js';
+import { listTemplates, createBook, addEpisode, addPart, reorderBook, trashEpisode, restoreEpisode, removePart, trashList, addFrontPage, removeFrontPage } from '../newbook.js';
+import { readSettings, applySettings, setPartCover } from '../settings.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, 'public');
@@ -171,7 +171,11 @@ function openBook(book, { browserLines }) {
         baseTitle: book.baseTitles.parts[String(p.id)] ?? p.title,
         // 部を分けていない本の部は書名そのものなので、名前は書名の側で直す
         canRename: String(p.id) in book.baseTitles.parts,
-        cover: `${base}/book/${h.part(p)}`,
+        cover: partCoverShown(book, p) ? `${base}/book/${h.part(p)}` : null,
+        // 章扉を出すか（一覧のチェック）と、章扉の無い時の始まり方
+        coverShown: partCoverShown(book, p),
+        colophon: !!p.colophon,
+        start: partStartOf(book, p),
         body: `${base}/book/${g.ownLines ? h.fixed(p) : h.body(p)}`,
         // inBody：題が本文の頭の見出しの注記として書いてある話（あとがき等）。巻物は題の行を重ねて出さない
         episodes: p.episodes.map((ep) => ({ id: ep.id, name: ep.name, title: ep.title, baseTitle: ep.baseTitle, inBody: (book.showEpisodeTitles ?? true) && String(ep.title ?? '') !== '' && !episodeTitleShown(book, ep) })),
@@ -271,6 +275,35 @@ function openBook(book, { browserLines }) {
       const fp = (g.front ?? []).find((x) => x.name === name);
       console.log('注意書きの頁を足した ' + book.slug + ' ' + name);
       return sendJson(res, 200, { ok: true, ep: fp?.id ?? null, book: bookInfo() });
+    }
+    // 部ごとの章扉を出すか・章扉の無い部の始まり方（book.json の partCoverPages・partStart。前の中身は book.json.bak）
+    if (req.method === 'POST' && p === '/api/part-cover') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const part = g.parts.find((x) => String(x.id) === String(body.id ?? ''));
+      if (!part) return sendJson(res, 404, { error: '部が見つかりません' });
+      try {
+        setPartCover(book, part.id, { show: body.show, start: body.start });
+      } catch (e) {
+        return sendJson(res, 400, { error: String(e.message ?? e) });
+      }
+      g = generate(book, { source: 'copy', browserLines });
+      try { fs.unlinkSync(path.join(g.outDir, 'episode-starts.json')); } catch {}
+      console.log('章扉の出し方を変えた ' + book.slug + ' ' + part.id);
+      return sendJson(res, 200, { ok: true, book: bookInfo() });
+    }
+    // 扉と目次の間の頁を外す（原稿は本のフォルダの trash/ へ移すだけ）
+    if (req.method === 'POST' && p === '/api/remove-front-page') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const fp = (g.front ?? []).find((x) => x.id === String(body.id ?? ''));
+      if (!fp) return sendJson(res, 404, { error: '頁が見つかりません' });
+      try {
+        removeFrontPage(book, copyDir, fp.name);
+      } catch (e) {
+        return sendJson(res, 400, { error: String(e.message ?? e) });
+      }
+      g = generate(book, { source: 'copy', browserLines });
+      console.log('注意書きの頁を外した ' + book.slug + ' ' + fp.name);
+      return sendJson(res, 200, { ok: true, book: bookInfo() });
     }
     // 並べ替え・ゴミ箱へ・戻す・空の部を消す（工房で作った本だけ）。どれも目録を書き換えてから組み直し、本の中身を返す
     if (req.method === 'POST' && ['/api/order', '/api/trash', '/api/restore', '/api/remove-part'].includes(p)) {

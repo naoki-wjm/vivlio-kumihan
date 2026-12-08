@@ -1,5 +1,6 @@
 // 設定の画面が読み書きする、本の設定（book.json）の中の値。
-//   判型・字の大きさ・行送り・一頁の行数・一行の字数・余白（天・ノド）・書体・話の題を出すか・話の間・区切りの記号・柱
+//   判型・字の大きさ・行送り・一頁の行数・一行の字数・余白（天・ノド）・書体・話の題を出すか・話の間・区切りの記号・柱・
+//   作者名・章扉を出すか・絵の直後の空行
 // 書くのは本のフォルダの book.json だけ。書く前の中身は book.json.bak に控える。
 // 数字が判型に入らない時は書かず、何がどれだけ足りないかを返す（src/fixed.js の歯止めと同じ言葉）。
 import fs from 'node:fs';
@@ -59,6 +60,10 @@ function valuesOf(raw) {
     episodeBreak: episodeBreakOf(raw),
     episodeSeparator: raw.episodeSeparator ?? '＊',
     runningHead: runningSpec(raw),
+    author: raw.author ?? '',
+    showPartCovers: raw.showPartCovers ?? true,
+    blankAfterFigure: raw.blankAfterFigure === 'keep',
+    lastPageNoRunning: raw.lastPageRunning === 'none',
   };
 }
 
@@ -107,6 +112,22 @@ function merge(raw, v) {
     const s = String(v.episodeSeparator).replace(/[\r\n]/g, '').trim();
     if (s) next.episodeSeparator = s; else delete next.episodeSeparator;
   }
+  if (v.author !== undefined) {
+    const a = String(v.author).replace(/[\r\n]+/g, '').trim();
+    if (a) next.author = a; else delete next.author;
+  }
+  // 章扉を出すか（既定は出す。出す時は書かない）
+  if (v.showPartCovers !== undefined) {
+    if (v.showPartCovers) delete next.showPartCovers; else next.showPartCovers = false;
+  }
+  // 絵の直後の空行を残すか（既定は残さない。残さない時は書かない）
+  if (v.blankAfterFigure !== undefined) {
+    if (v.blankAfterFigure) next.blankAfterFigure = 'keep'; else delete next.blankAfterFigure;
+  }
+  // 本の最後の頁（奥付など）は柱を出さない
+  if (v.lastPageNoRunning !== undefined) {
+    if (v.lastPageNoRunning) next.lastPageRunning = 'none'; else delete next.lastPageRunning;
+  }
   if (v.runningHead !== undefined) {
     const h = {};
     for (const k of ['left', 'right']) {
@@ -137,6 +158,35 @@ function describe(raw) {
     problems: fitProblems(layout),
     vertical: !/^horizontal/i.test(raw.writingMode ?? 'vertical-rl'),
   };
+}
+
+/**
+ * 一つの部の章扉を出すか（show）と、章扉の無い時の始まり方（start: verso|recto|page）を book.json に書く（巻物の一覧のチェックから）。
+ * 本の既定と同じになった部は partCoverPages から外す。始まり方は既定（verso）なら書かない。book（読み込んだ本）の値も合わせる
+ */
+export function setPartCover(book, partId, { show, start } = {}) {
+  const dir = book.configDir;
+  const before = fs.readFileSync(file(dir), 'utf8');
+  const raw = JSON.parse(before);
+  const id = String(partId);
+  if (typeof show === 'boolean') {
+    const map = { ...(raw.partCoverPages ?? {}) };
+    if (show === (raw.showPartCovers !== false)) delete map[id]; else map[id] = show;
+    if (Object.keys(map).length) raw.partCoverPages = map; else delete raw.partCoverPages;
+  }
+  if (start !== undefined) {
+    if (!['verso', 'recto', 'page'].includes(start)) throw new Error('始まり方が分かりません: ' + start);
+    const map = { ...(raw.partStart ?? {}) };
+    if (start === 'verso') delete map[id]; else map[id] = start;
+    if (Object.keys(map).length) raw.partStart = map; else delete raw.partStart;
+  }
+  const after = JSON.stringify(raw, null, 2) + '\n';
+  if (after === before) return false;
+  fs.writeFileSync(file(dir) + '.bak', before);
+  fs.writeFileSync(file(dir), after);
+  book.partCoverPages = raw.partCoverPages;
+  book.partStart = raw.partStart;
+  return true;
 }
 
 export function readSettings(bookDir) {

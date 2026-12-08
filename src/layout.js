@@ -146,12 +146,13 @@ export function printCss(layout, parts, book = {}, extra = {}) {
   const boxStyle = `font-size: ${r(L.runningFont)}mm; padding-top: ${r(padTop)}mm;${book.fontFamily ? ` font-family: ${book.fontFamily};` : ''}`;
   const spec = runningSpec(book);
   // 柱の中身（CSS の content の値）。話の題は、話の最初の行の data-kh-running を string-set で拾う（themes/print.css）
-  const runOf = (kind, p) => ({
+  // 奥付の部（src/build.js の markColophon）は柱を出さない（ノンブルだけ）
+  const runOf = (kind, p) => (p.colophon ? null : {
     book: css(book.title ?? ''),
     part: css(p.running ?? p.title ?? ''),
     episode: 'string(kh-episode)',
     none: null,
-  })[kind];
+  }[kind]);
   // 頁いっぱいの絵（章扉・扉・挿絵）：余白なしの頁の背景に、縦横比を保って塗り足しまで敷く
   const bg = (href, size) => `margin: 0; background: url(${css(href)}) center / ${backgroundSize(L, size)} no-repeat;`;
   for (const p of parts) {
@@ -163,6 +164,12 @@ export function printCss(layout, parts, book = {}, extra = {}) {
     lines.push(`@page body-${p.id}:left { @bottom-left { content: counter(page)${lr ? ` ${css(sep)} ${lr}` : ''}; ${boxStyle} padding-left: ${r(edgeShift + leftShift)}mm; } }`);
     lines.push(`@page body-${p.id}:right { @bottom-right { content: ${rr ? `${rr} ${css(sep)} ` : ''}counter(page); ${boxStyle} padding-right: ${r(edgeShift)}mm; } }`);
     lines.push(`.kh-body.part-${p.id} { page: body-${p.id}; }`);
+    // 本の最後の頁を柱なし（ノンブルだけ）にする本（lastPageRunning: "none"。自前の折り返しの時だけ）
+    if (book.lastPageRunning === 'none') {
+      lines.push(`@page body-${p.id}-last:left { @bottom-left { content: counter(page); ${boxStyle} padding-left: ${r(edgeShift + leftShift)}mm; } }`);
+      lines.push(`@page body-${p.id}-last:right { @bottom-right { content: counter(page); ${boxStyle} padding-right: ${r(edgeShift)}mm; } }`);
+      lines.push(`.kh-body.part-${p.id} .kh-pg-last { page: body-${p.id}-last; }`);
+    }
     if (p.coverHref) {
       lines.push(`@page cover-${p.id} { ${bg(p.coverHref, p.coverSize)} }`);
       lines.push(`.kh-part-cover.part-${p.id} { page: cover-${p.id}; }`);

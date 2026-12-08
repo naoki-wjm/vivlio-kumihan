@@ -12,6 +12,7 @@
     font: $('font'), fontCustom: $('font-custom'), fontCustomLabel: $('font-custom-label'),
     showTitles: $('show-titles'), brk: $('break'), sep: $('sep'), sepLabel: $('sep-label'),
     runLeft: $('run-left'), runRight: $('run-right'),
+    author: $('author'), partCovers: $('part-covers'), blankAfterFig: $('blank-after-fig'), lastNoRun: $('last-no-run'),
     problems: $('problems'), save: $('save'), reset: $('reset'), state: $('state'),
   };
   $('to-spread').href = BASE + '/';
@@ -49,6 +50,10 @@
     ui.sep.value = v.episodeSeparator;
     ui.runLeft.value = v.runningHead.left;
     ui.runRight.value = v.runningHead.right;
+    ui.author.value = v.author;
+    ui.partCovers.checked = !!v.showPartCovers;
+    ui.blankAfterFig.checked = !!v.blankAfterFigure;
+    ui.lastNoRun.checked = !!v.lastPageNoRunning;
     sync();
   }
 
@@ -75,6 +80,10 @@
       episodeBreak: ui.brk.value,
       episodeSeparator: ui.sep.value,
       runningHead: { left: ui.runLeft.value, right: ui.runRight.value },
+      author: ui.author.value.trim(),
+      showPartCovers: ui.partCovers.checked,
+      blankAfterFigure: ui.blankAfterFig.checked,
+      lastPageNoRunning: ui.lastNoRun.checked,
     };
   }
 

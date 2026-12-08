@@ -432,7 +432,7 @@
     const prevEpage = state.epage;
     state.partIndex = index;
     ui.part.value = String(index);
-    await load([part.cover, part.body], state.starts[index]);
+    await load(partDocs(part), state.starts[index]);
     if (my !== state.showSeq) return false; // 組んでいる間に別の編が選ばれた。数えずに次へ譲る
     const n = containers().length;
     // 頁数が変わったら、後ろの編の開始頁を付け直す（右綴じで章扉は奇数頁）
@@ -458,7 +458,7 @@
     ui.part.value = '-1';
     document.body.classList.add('whole');
     ui.head.textContent = '本を通して見ている間は読むだけです。直す時は、上で編を選ぶか「一覧」から話を開いてください';
-    await load([...state.book.front, ...state.book.parts.flatMap((p) => [p.cover, p.body])], 1);
+    await load([...state.book.front, ...state.book.parts.flatMap(partDocs)], 1);
     if (my !== state.showSeq) return false;
     highlight();
     state.stats = measure();
@@ -529,12 +529,13 @@
       return;
     }
     ui.warn.hidden = true;
-    // 歯止め：紙面にあるのがこの編の話だけで、どの話の始まりもこの編の頁の範囲（章扉〜最後の頁）に入っている時だけ書く
+    // 歯止め：紙面にあるのがこの編の話だけで、どの話の始まりもこの編の本文の頁の範囲（章扉の次〜最後の頁。章扉を出さない本は編の頭〜）に入っている時だけ書く
     const part = state.book.parts[index];
     const own = new Set(part.episodes.map((e) => e.id));
     const first = state.starts[index];
     const last = first + state.counts[index] - 1;
-    const stray = [...eps].filter(([id, e]) => !own.has(id) || e.first.page <= first || e.first.page > last);
+    const bodyFirst = part.cover ? first + 1 : first;
+    const stray = [...eps].filter(([id, e]) => !own.has(id) || e.first.page < bodyFirst || e.first.page > last);
     if (index !== state.partIndex || containers().length !== state.counts[index] || stray.length) {
       console.warn(`編「${part.title}」の数え：紙面と編が食い違うので、話の始まりの数字は残しません`, stray.map(([id]) => id));
       return;
@@ -546,10 +547,27 @@
   function recomputeStarts() {
     let s = 1 + state.frontCount;
     state.book.parts.forEach((p, i) => {
-      if (s % 2 === 0) s++; // 章扉は奇数頁から
+      // 章扉は奇数頁から。章扉の無い部は始まり方（start）次第：verso＝偶数頁・recto＝奇数頁・page＝次の頁（themes/print.css の .kh-part-start*）
+      const wantOdd = p.cover || p.start === 'recto' ? true : p.start === 'page' ? null : false;
+      if (wantOdd !== null && (s % 2 === 1) !== wantOdd) s++;
       state.starts[i] = s;
       s += state.counts[i] ?? 0;
     });
+  }
+
+  /** 一編ぶんの組む文書：章扉（出す本だけ）と本文 */
+  const partDocs = (p) => (p.cover ? [p.cover, p.body] : [p.body]);
+
+  /**
+   * 章扉を出さない本（本の設定 showPartCovers: false）は章扉の HTML を作らない。サーバーが章扉の住所を渡してきても、
+   * 無ければ（404）章扉の無い編として数える
+   */
+  async function dropMissingCovers() {
+    await Promise.all(state.book.parts.map(async (p) => {
+      if (!p.cover) { p.cover = null; return; }
+      const ok = await fetch(p.cover, { cache: 'no-store' }).then((r) => r.ok).catch(() => true);
+      if (!ok) p.cover = null;
+    }));
   }
 
   // ---- 段落を開く・保存する ----
@@ -793,6 +811,7 @@
     const t0 = performance.now();
     state.book = await fetch(`${BASE}/api/book`).then((r) => r.json());
     if (state.book.error) throw new Error(state.book.error);
+    await dropMissingCovers();
     applyLayout();
     VIEW_OPTS.zoom = fitZoom();
     showBookTitle();
@@ -810,7 +829,7 @@
       recomputeStarts();
       for (let i = 0; i < state.book.parts.length; i++) {
         const p = state.book.parts[i];
-        await load([p.cover, p.body], state.starts[i]);
+        await load(partDocs(p), state.starts[i]);
         state.counts[i] = containers().length;
         recomputeStarts();
       }

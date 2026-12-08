@@ -19,6 +19,12 @@
   <form id="form" hidden autocomplete="off">
 
     <fieldset>
+      <legend>本</legend>
+      <label>作者名 <input id="author" type="text" spellcheck="false" autocapitalize="off"></label>
+      <p class="hint">書名の扉と、電子書籍の作者の欄に出ます。空にすると出しません。</p>
+    </fieldset>
+
+    <fieldset>
       <legend>判型</legend>
       <label>大きさ <select id="trim"></select></label>
       <div class="row" id="trim-custom">
@@ -62,6 +68,8 @@
       <label class="check"><input id="show-titles" type="checkbox"> 話の題を紙面に出す</label>
       <label>話の間 <select id="break"></select></label>
       <label id="sep-label" hidden>区切りの記号 <input id="sep" type="text" spellcheck="false"></label>
+      <label class="check"><input id="part-covers" type="checkbox"> 部の頭に章扉の頁を出す（本全体の既定。部ごとには巻物の話の一覧の部の名前の頭で）</label>
+      <label class="check"><input id="blank-after-fig" type="checkbox"> 挿絵の次の頁の頭に、原稿の空行をそのまま空ける</label>
     </fieldset>
 
     <fieldset>
@@ -70,7 +78,8 @@
         <label>左の頁（奇数頁） <select id="run-left"></select></label>
         <label>右の頁（偶数頁） <select id="run-right"></select></label>
       </div>
-      <p class="hint">ノンブル（頁番号）は、どれを選んでも出ます。</p>
+      <label class="check"><input id="last-no-run" type="checkbox"> 本の最後の頁（奥付）だけ柱を外す</label>
+      <p class="hint">ノンブル（頁番号）は、どれを選んでも出ます。最後の頁の柱を外すのは紙と見開きだけで、道具が折り返す縦書きの本の時に効きます。</p>
     </fieldset>
 
     <ul id="problems" hidden></ul>

@@ -83,19 +83,36 @@ export function headingSpecs(book) {
  *   - 原稿が自分で見出しを持つ話（本文の頭が、空行と区切りの注記を飛ばして、見出しの注記の行。あとがき等の形の違う見出し）。題が二重に出ないように
  */
 export function episodeTitleShown(book, ep) {
+  if (ep.colophon) return false; // 奥付の部の話（src/build.js の markColophon）
   if (!headingSpecs(book).episode) return false;
   if (String(ep.title ?? '') === '') return false;
   return !startsWithHeadingNote(ep.body);
 }
 
 function startsWithHeadingNote(body) {
+  return leadingHeadingText(body) !== null;
+}
+
+/** 本文の頭が見出しの注記なら、その字（ルビは外す）。違えば null */
+function leadingHeadingText(body) {
   for (const raw of String(body ?? '').split('\n')) {
     const line = raw.replace(/[ \t\r]+$/, '');
     if (!line.trim() || LEAD_NOTE.test(line.trim()) || FIG_ONLY.test(line.trim())) continue;
     const hd = line.match(NOTE_HEADING);
-    return !!hd && plainRuby(hd[2].trim()) === hd[3];
+    return hd && plainRuby(hd[2].trim()) === hd[3] ? hd[3] : null;
   }
-  return false;
+  return null;
+}
+
+/**
+ * 編の名前の行を置くか。編の最初の話の本文の頭に、編の名前と同じ字の見出しの注記がある時は置かない
+ * （あとがき・既刊紹介を章扉の無い部にした本で、「あとがき」の行が二つ並ばないように）
+ */
+export function partHeadingShown(part, ep) {
+  if (part.colophon) return false;
+  const t = leadingHeadingText(ep?.body);
+  const norm = (s) => String(s ?? '').replace(/[\s　]/g, '');
+  return t === null || norm(t) !== norm(part.title);
 }
 
 // 話の頭に置ける、区切りと左右中央だけの行
@@ -112,7 +129,10 @@ function headingItems(book, layout, text, spec, ref, extra = {}) {
   const cells = Math.max(1, Math.floor(layout.charsPerLine / scale + 1e-6));
   const lines = breakParagraph('　'.repeat(Math.max(0, spec.indent | 0)) + text, cells, { combineMarks: book.combineMarks })
     .map((l) => ({ kind: 'heading', ref, level: spec.level, scale, tokens: l.tokens, hang: l.hang, ...extra }));
-  return [...keepBlanks(spec.before), ...lines, ...keepBlanks(spec.after)];
+  const out = [...keepBlanks(spec.before), ...lines, ...keepBlanks(spec.after)];
+  // 前の空きの行数（見出しを次の頁へ送った時、前の頁の残りに入るぶんは、そちらに置いた事にして新しい頁の頭には持ち込まない）
+  out[0].lead = Math.max(0, spec.before | 0);
+  return out;
 }
 
 /**
@@ -168,7 +188,7 @@ export function planPart(book, layout, part, opts = {}) {
     };
     // 見出し：編の最初の話は「編の名前の行 → 話の題」。見出しと本文の一行目は同じ頁に置く（頁の終わりに見出しだけ残さない）
     const head = [
-      ...(i === partAt && specs.part && (opts.partHeading ?? true) ? headingItems(book, layout, part.title, specs.part, 'part:' + part.id) : []),
+      ...(i === partAt && specs.part && (opts.partHeading ?? true) && partHeadingShown(part, ep) ? headingItems(book, layout, part.title, specs.part, 'part:' + part.id) : []),
       ...(shown[i] ? headingItems(book, layout, ep.title, specs.episode, 'episode:' + ep.id) : []),
     ];
     if (head.length) {
@@ -212,7 +232,8 @@ export function planPart(book, layout, part, opts = {}) {
         }
         if (!piece.trim()) return;
         const hd = piece.match(NOTE_HEADING);
-        if (hd && hd[2] === hd[3]) {
+        // 見出しの字にルビが付いていても、注記の「…」はルビを外した字（episodeTitleShown と同じ比べ方）。見出しの行の字にはルビを残す
+        if (hd && plainRuby(hd[2].trim()) === hd[3]) {
           // 見出しの注記の行：前後の空きは原稿の空行の数のまま。見出しと、後ろの空きと、本文の一行目は同じ頁に置く
           const after = k === segs.length - 1 ? blanksAfter(li) : 0;
           const head = headingItems(book, layout, hd[2], { level: NOTE_LEVEL[hd[4]], indent: [...hd[1]].filter((c) => c === '　').length, before: run, after: 0 }, null, { src });
@@ -243,6 +264,7 @@ export function planPart(book, layout, part, opts = {}) {
   let cur = [];
   const close = () => { pages.push(cur); cur = []; };
   let afterBreak = false; // 直前に置いた物が区切り（その後ろにまだ何も置いていない）
+  let dropLead = 0; // 次の頁へ送った見出しの前の空きのうち、新しい頁の頭で捨てる行数
   for (const it of items) {
     if (it.kind === 'figure') {
       // 絵の頁：頁を改め、絵を一頁に置く。次の物は次の頁から
@@ -283,8 +305,15 @@ export function planPart(book, layout, part, opts = {}) {
       continue;
     }
     if (cur.length === L) close();
-    // 見出しのかたまり（と本文の一行目）がこの頁の残りに入らなければ、次の頁から
-    if (it.keepRun && cur.length && it.keepRun <= L && cur.length + it.keepRun > L) close();
+    // 見出しのかたまり（と本文の一行目）がこの頁の残りに入らなければ、次の頁から。
+    // 見出しの前の空きは、前の頁の残りの行に入るぶんだけ前の頁で使い切った事にし、新しい頁の頭には残りだけを持ち込む。
+    // 縦式で組んだ既刊は、見出しの前の空行を前の頁の終わりに置き、見出しを次の頁の一行目から組んでいる（空きは流れのまま）
+    if (it.keepRun && cur.length && it.keepRun <= L && cur.length + it.keepRun > L) {
+      dropLead = Math.min(it.lead ?? 0, L - cur.length);
+      close();
+    }
+    if (dropLead > 0 && it.kind === 'blank' && it.keep) { dropLead--; continue; }
+    dropLead = 0;
     if (!cur.length && it.kind === 'blank' && !it.keep) continue;
     afterBreak = false;
     cur.push(it);
@@ -343,9 +372,10 @@ function lineHtml(tokens) {
  * 道具が割った頁を、そのまま並べさせる HTML（一編の本文）。
  * figureHtml(fig, src): 絵の頁の HTML（src/render.js の figurePageHtml。build.js が絵の置き場を見て渡す）。無ければ白頁
  */
-export function fixedPartBodyHtml(book, part, plan, figureHtml = null, { extraClass = '' } = {}) {
+export function fixedPartBodyHtml(book, part, plan, figureHtml = null, { extraClass = '', lastPage = false } = {}) {
   const cls = `${extraClass ? `${extraClass} ` : ''}kh-body kh-fixed part-${part.id} ${breakClass(book)}`;
-  const pages = plan.pages.map((lines) => {
+  const last = plan.pages.length - 1;
+  const pages = plan.pages.map((lines, pi) => {
     // 改丁・改見開き・手で入れた白頁（柱・ノンブルを出さない）
     if (lines.blank) return '<div class="kh-pg kh-pg-blank">\n<p class="kh-ln kh-blank"></p>\n</div>';
     // 絵の頁（柱・ノンブルを出さない。絵は頁の背景として塗り足しまで敷く）
@@ -372,7 +402,9 @@ export function fixedPartBodyHtml(book, part, plan, figureHtml = null, { extraCl
       const shift = ((plan.linesPerPage - n) / 2) * plan.pitch;
       if (shift > 0) style = ` style="padding-block-start: ${Math.round(shift * 1000) / 1000}mm"`;
     }
-    return `<div class="kh-pg${lines.center ? ' kh-center' : ''}"${style}>\n${ls.join('\n')}\n</div>`;
+    // 本の最後の頁（lastPage）：柱を出さない頁の型（layout.js の body-<部>-last）
+    const lastCls = lastPage && pi === last ? ' kh-pg-last' : '';
+    return `<div class="kh-pg${lines.center ? ' kh-center' : ''}${lastCls}"${style}>\n${ls.join('\n')}\n</div>`;
   });
   return `<!DOCTYPE html>
 <html lang="${escapeHtml(book.language)}" class="${cls}">

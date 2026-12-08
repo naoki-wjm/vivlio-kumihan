@@ -181,6 +181,31 @@ export function addFrontPage(book, copyDir) {
   return name;
 }
 
+/**
+ * 扉と目次の間の頁を一つ外す。本の設定の frontPages から外し、原稿は本のフォルダの trash/ へ移す（消さない。
+ * 戻す時は、手で manuscript へ戻して frontPages に名前を足す）。book.json の前の中身は book.json.bak に控える
+ */
+export function removeFrontPage(book, copyDir, name) {
+  const file = path.join(book.configDir, 'book.json');
+  const before = fs.readFileSync(file, 'utf8');
+  const raw = JSON.parse(before);
+  const list = Array.isArray(raw.frontPages) ? raw.frontPages.map((n) => String(n).replace(/\.md$/i, '')) : [];
+  if (!list.includes(name)) throw new Error('その頁は本の設定にありません');
+  const from = path.join(copyDir, `${name}.md`);
+  if (fs.existsSync(from)) {
+    const toDir = path.join(book.configDir, 'trash');
+    fs.mkdirSync(toDir, { recursive: true });
+    let to = path.join(toDir, `${name}.md`);
+    for (let k = 2; fs.existsSync(to); k++) to = path.join(toDir, `${name}-${k}.md`);
+    fs.renameSync(from, to);
+  }
+  raw.frontPages = list.filter((n) => n !== name);
+  if (!raw.frontPages.length) delete raw.frontPages;
+  fs.writeFileSync(file + '.bak', before);
+  fs.writeFileSync(file, JSON.stringify(raw, null, 2) + '\n');
+  book.frontPages = raw.frontPages;
+}
+
 /** ゴミ箱の中身（題は目録の控えから） */
 export function trashList(book) {
   const c = readContentsAt(book.configDir);

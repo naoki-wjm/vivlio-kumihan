@@ -73,6 +73,7 @@ export function figurePageHtml(reg, src, { fixed = false } = {}) {
 /** 目次。紙では編だけ（頁番号つき）、電子では話まで入れ子で見せる */
 export function tocHtml(book, parts, hrefOf) {
   const items = parts
+    .filter((p) => !p.colophon) // 奥付の部は目次に載せない
     .map((p) => {
       const eps = p.episodes
         .filter((ep) => String(ep.title ?? '') !== '') // 題を持たない話（前付けの頁など）は目次に出さない
@@ -131,16 +132,17 @@ ${separator ? `<p class="kh-separator" aria-hidden="true">${escapeHtml(separator
  * 一編の本文を一つの文書にする。
  * episodeBreak: "page" なら話ごとに改頁（見出し付き向け）、"recto" なら改丁（奇数頁から）、"verso" なら見開きの右（偶数頁から）、
  * "run-in" なら追い込みで区切り記号を挟む。
+ * extraClass: 章扉を出さない本の編の頭の印（kh-part-start。紙は偶数頁から）
  */
-export function partBodyHtml(book, part, episodes) {
+export function partBodyHtml(book, part, episodes, { extraClass = '' } = {}) {
   const runIn = episodeBreakOf(book) === 'run-in';
   const sections = episodes.map(({ ep, paragraphs }, i) =>
     episodeSection(book, ep, paragraphs, { separator: runIn && i > 0 ? book.episodeSeparator ?? '＊' : null }));
   return page({
     lang: book.language,
     title: part.title,
-    htmlClass: `kh-body part-${part.id} ${breakClass(book)}`,
-    body: `<div class="kh-body part-${part.id} ${breakClass(book)}">
+    htmlClass: `kh-body part-${part.id} ${breakClass(book)}${extraClass ? ` ${extraClass}` : ''}`,
+    body: `<div class="kh-body part-${part.id} ${breakClass(book)}${extraClass ? ` ${extraClass}` : ''}">
 ${sections.join('\n')}
 </div>`,
   });

@@ -353,6 +353,103 @@ a.button {
   transform: skewY(-20deg);
 }
 
+/* 並べ替え・ゴミ箱（工房で作った本） */
+#list button.reorder-toggle {
+  text-align: center;
+  font-size: 14px;
+}
+#list button.reorder-toggle.on {
+  border-style: solid;
+  border-color: #8a7a55;
+  color: #5a4a25;
+  background: #efe6cf;
+}
+#list .ro-book {
+  font-size: 17px;
+  margin: 12px 2px 4px;
+}
+#list .ro-note {
+  margin: 8px 2px;
+  font-size: 12px;
+  color: #666;
+  line-height: 1.6;
+}
+#list .ro-part,
+#list .ro-ep {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#list .ro-part {
+  margin: 16px 0 6px;
+  padding: 4px 2px;
+  border-bottom: 1px dashed #c9c3b5;
+  color: #666;
+  font-size: 14px;
+}
+#list .ro-name,
+#list .ro-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#list .ro-ep {
+  margin: 4px 0;
+  padding: 4px 4px 4px 0;
+  background: #fff;
+  border: 1px solid #c9c3b5;
+  border-radius: 8px;
+}
+#list .ro-ep.dragging {
+  border-color: #8a7a55;
+  background: #efe6cf;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+/* つかむ所：指で触っても画面がスクロールしないように */
+#list .ro-handle {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  padding: 8px 12px;
+  font-size: 18px;
+  color: #888;
+}
+body.ro-dragging,
+body.ro-dragging * {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#list button.ro-btn {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 14px;
+  flex: none;
+}
+#list button.ro-btn:disabled {
+  opacity: 0.35;
+}
+#list details.trash {
+  margin-top: 28px;
+  padding: 8px 10px;
+  border: 1px dashed #c9c3b5;
+  border-radius: 8px;
+  color: #666;
+}
+#list details.trash summary {
+  font-size: 14px;
+  cursor: pointer;
+}
+#list .ro-ep.in-trash {
+  padding-left: 10px;
+  color: #666;
+}
+
 /* 一覧のいちばん上（書名の下）の、本の設定への入口 */
 #list a.to-settings {
   display: block;

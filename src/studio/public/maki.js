@@ -622,13 +622,36 @@
       });
       return i;
     };
-    frag.append(titleInput('t-book', 'book', null, state.book, '書名'));
+    if (state.reorder) {
+      // 並べ替えの間は題を直さない（打っている途中に行が動くと紛らわしい）
+      const h = document.createElement('div');
+      h.className = 'ro-book';
+      h.textContent = state.book.title;
+      frag.append(h);
+    } else {
+      frag.append(titleInput('t-book', 'book', null, state.book, '書名'));
+    }
     // 本の設定（判型・行数・字数・話の間など）の画面へ。話の数が多くても探さずに済むよう、書名のすぐ下に置く
     const st = document.createElement('a');
     st.className = 'add to-settings';
     st.href = BASE + '/settings';
     st.textContent = '本の設定';
     frag.append(st);
+    if (state.book.native) {
+      // 工房で作った本：並べ替えとゴミ箱のモードの出入り
+      const rb = document.createElement('button');
+      rb.type = 'button';
+      rb.className = 'add reorder-toggle' + (state.reorder ? ' on' : '');
+      rb.textContent = state.reorder ? '並べ替えを終える' : '並べ替え・ゴミ箱';
+      rb.addEventListener('click', () => { state.reorder = !state.reorder; showList(); });
+      frag.append(rb);
+      if (state.reorder) {
+        appendReorder(frag);
+        appendTrash(frag, true);
+        ui.listBody.replaceChildren(frag);
+        return;
+      }
+    }
     for (const part of state.book.parts) {
       if (part.canRename) {
         frag.append(titleInput('t-part', 'part', part.id, part, '部の名前'));
@@ -673,8 +696,162 @@
         }
       });
       frag.append(ex, note);
+      appendTrash(frag, false);
     }
     ui.listBody.replaceChildren(frag);
+  }
+
+  // ---- 並べ替え・ゴミ箱（工房で作った本） ----
+
+  /** 並べ替え・ゴミ箱・戻す・部を消すの口へ送り、返ってきた本の中身で一覧を描き直す */
+  async function postBook(what, body) {
+    try {
+      const res = await fetch(`${BASE}/api/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error ?? res.statusText);
+      state.book = j.book;
+      ui.saveState.textContent = { order: '並びを保存しました', trash: 'ゴミ箱へ移しました（下のゴミ箱から戻せます）', restore: 'ゴミ箱から戻しました', 'remove-part': '空の部を消しました' }[what] ?? '';
+    } catch (e) {
+      ui.saveState.textContent = `出来ません: ${e.message}`;
+    }
+    const y = ui.list.scrollTop;
+    await showList();
+    ui.list.scrollTop = y;
+  }
+
+  const smallButton = (label, title, disabled, onClick, cls = '') => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `ro-btn ${cls}`;
+    b.textContent = label;
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.disabled = disabled;
+    b.addEventListener('click', onClick);
+    return b;
+  };
+
+  /** 今の画面の並び（部の見出しと話の行が平たく並んでいる）から、目録の order の形を作る */
+  function orderFromRows(box) {
+    const order = [];
+    for (const x of box.children) {
+      if (x.classList.contains('ro-part')) order.push({ part: x.dataset.part, episodes: [] });
+      else if (x.classList.contains('ro-ep') && order.length) order[order.length - 1].episodes.push(x.dataset.name);
+    }
+    return order;
+  }
+
+  /** 並べ替えの画面：話は ≡ をつかんで動かす（部をまたいでよい）。部は ▲▼ で前後へ。🗑 で話をゴミ箱へ・空の部を消す */
+  function appendReorder(frag) {
+    const note = document.createElement('p');
+    note.className = 'ro-note';
+    note.textContent = '≡ をつかんで上下に動かすと、離した所で並びが変わります（部をまたいでも動きます）。部は ▲▼ で前後へ。🗑 は話をゴミ箱へ（下のゴミ箱から戻せます）。中身の無い部だけ消せます。';
+    frag.append(note);
+    const box = document.createElement('div');
+    box.className = 'reorder';
+    const parts = state.book.parts;
+    const total = parts.reduce((n, p) => n + p.episodes.length, 0);
+    const movePart = (pi, d) => {
+      const order = parts.map((p) => ({ part: String(p.id), episodes: p.episodes.map((e) => e.name) }));
+      [order[pi], order[pi + d]] = [order[pi + d], order[pi]];
+      postBook('order', { order });
+    };
+    parts.forEach((part, pi) => {
+      const h = document.createElement('div');
+      h.className = 'ro-part';
+      h.dataset.part = String(part.id);
+      const name = document.createElement('span');
+      name.className = 'ro-name';
+      name.textContent = part.title;
+      h.append(name);
+      if (!part.episodes.length && parts.length > 1) h.append(smallButton('🗑', '中身の無い部を消す', false, () => postBook('remove-part', { part: String(part.id) }), 'ro-trash'));
+      h.append(
+        smallButton('▲', '部を前へ', pi === 0, () => movePart(pi, -1)),
+        smallButton('▼', '部を後ろへ', pi === parts.length - 1, () => movePart(pi, 1)),
+      );
+      box.append(h);
+      part.episodes.forEach((ep, i) => {
+        const r = document.createElement('div');
+        r.className = 'ro-ep';
+        r.dataset.name = ep.name;
+        const handle = document.createElement('span');
+        handle.className = 'ro-handle';
+        handle.textContent = '≡';
+        handle.title = 'つかんで動かす';
+        handle.addEventListener('pointerdown', (e) => startDrag(e, r, box));
+        const t = document.createElement('span');
+        t.className = 'ro-title';
+        t.innerHTML = `<span class="num">${String(i + 1).padStart(2, '0')}</span>`;
+        t.append(ep.title || '（題なし）');
+        r.append(handle, t, smallButton('🗑', total <= 1 ? '本の最後の一話は消せません' : 'ゴミ箱へ', total <= 1, () => postBook('trash', { name: ep.name }), 'ro-trash'));
+        box.append(r);
+      });
+    });
+    frag.append(box);
+  }
+
+  /**
+   * 話の行を指（またはマウス）で動かす。HTML の標準のドラッグは iPhone の指で効かないので、pointer の出来事で書く。
+   * 動かしている間は行そのものを並びの中で入れ替えて見せ、離した時に並びが変わっていれば保存する
+   */
+  function startDrag(e, row, box) {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    const before = JSON.stringify(orderFromRows(box));
+    let lastY = e.clientY;
+    row.classList.add('dragging');
+    document.body.classList.add('ro-dragging');
+    const place = () => {
+      const rows = [...box.children].filter((x) => x !== row);
+      // 指の高さより下に真ん中がある最初の行の前へ。最初の部の見出しより前には入れない
+      let target = rows.find((x) => { const r = x.getBoundingClientRect(); return lastY < r.top + r.height / 2; }) ?? null;
+      if (target === rows[0]) target = rows[1] ?? null;
+      if (target) { if (row.nextElementSibling !== target) box.insertBefore(row, target); }
+      else if (box.lastElementChild !== row) box.append(row);
+    };
+    // 一覧の上下の端に指が来たら、少しずつ送る
+    const tick = setInterval(() => {
+      const r = ui.list.getBoundingClientRect();
+      const edge = 56;
+      const d = lastY < r.top + edge ? -10 : lastY > r.bottom - edge ? 10 : 0;
+      if (d) { ui.list.scrollTop += d; place(); }
+    }, 30);
+    const move = (ev) => { lastY = ev.clientY; place(); ev.preventDefault(); };
+    const end = () => {
+      clearInterval(tick);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      row.classList.remove('dragging');
+      document.body.classList.remove('ro-dragging');
+      const order = orderFromRows(box);
+      if (JSON.stringify(order) !== before) postBook('order', { order });
+    };
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }
+
+  /** ゴミ箱：並びから外した話。戻すと元の部（無くなっていれば最後の部）の終わりへ */
+  function appendTrash(frag, open) {
+    const trash = state.book.trash ?? [];
+    if (!trash.length) return;
+    const d = document.createElement('details');
+    d.className = 'trash';
+    d.open = open;
+    const s = document.createElement('summary');
+    s.textContent = `ゴミ箱（${trash.length}）`;
+    d.append(s);
+    for (const t of trash) {
+      const r = document.createElement('div');
+      r.className = 'ro-ep in-trash';
+      const title = document.createElement('span');
+      title.className = 'ro-title';
+      title.textContent = t.title || '（題なし）';
+      r.append(title, smallButton('戻す', 'この話を元の部の終わりへ戻す', false, () => postBook('restore', { name: t.name }), 'ro-restore'));
+      d.append(r);
+    }
+    frag.append(d);
   }
 
   /** 話・部を足すボタン。足した後の本の中身を受け取り、足した話を開く */

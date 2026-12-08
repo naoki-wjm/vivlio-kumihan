@@ -14,7 +14,7 @@ import { rubyPadClass } from '../layout.js';
 import { episodeTitleShown } from '../fixed.js';
 import { readContentsAt, setTitle } from '../contents.js';
 import { exportForVault } from '../export.js';
-import { listTemplates, createBook, addEpisode, addPart } from '../newbook.js';
+import { listTemplates, createBook, addEpisode, addPart, reorderBook, trashEpisode, restoreEpisode, removePart, trashList } from '../newbook.js';
 import { readSettings, applySettings } from '../settings.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -167,8 +167,10 @@ function openBook(book, { browserLines }) {
         cover: `${base}/book/${h.part(p)}`,
         body: `${base}/book/${g.ownLines ? h.fixed(p) : h.body(p)}`,
         // inBody：題が本文の頭の見出しの注記として書いてある話（あとがき等）。巻物は題の行を重ねて出さない
-        episodes: p.episodes.map((ep) => ({ id: ep.id, title: ep.title, baseTitle: ep.baseTitle, inBody: (book.showEpisodeTitles ?? true) && String(ep.title ?? '') !== '' && !episodeTitleShown(book, ep) })),
+        episodes: p.episodes.map((ep) => ({ id: ep.id, name: ep.name, title: ep.title, baseTitle: ep.baseTitle, inBody: (book.showEpisodeTitles ?? true) && String(ep.title ?? '') !== '' && !episodeTitleShown(book, ep) })),
       })),
+      // 工房で作った本のゴミ箱（並びから外した話。原稿は本のフォルダの trash/）
+      trash: book.native ? trashList(book) : [],
       source: { kind: g.source.kind, changedOriginals: report.filter((r) => r.status === 'original-changed').map((r) => r.name) },
     };
   };
@@ -247,6 +249,23 @@ function openBook(book, { browserLines }) {
       const ep = g.parts.flatMap((x) => x.episodes).find((x) => x.name === name);
       console.log('足した ' + book.slug + ' ' + (p === '/api/parts' ? '部と話 ' : '話 ') + name);
       return sendJson(res, 200, { ok: true, ep: ep?.id ?? null, book: bookInfo() });
+    }
+    // 並べ替え・ゴミ箱へ・戻す・空の部を消す（工房で作った本だけ）。どれも目録を書き換えてから組み直し、本の中身を返す
+    if (req.method === 'POST' && ['/api/order', '/api/trash', '/api/restore', '/api/remove-part'].includes(p)) {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      try {
+        if (p === '/api/order') reorderBook(book, body.order);
+        else if (p === '/api/trash') trashEpisode(book, String(body.name ?? ''));
+        else if (p === '/api/restore') restoreEpisode(book, String(body.name ?? ''));
+        else removePart(book, String(body.part ?? ''));
+      } catch (e) {
+        return sendJson(res, 400, { error: String(e.message ?? e) });
+      }
+      g = generate(book, { source: 'copy', browserLines });
+      // 話の id（部と話の番号）は並びで変わるので、見開きが測った始まりは古くなる。巻物の線が嘘をつかないよう捨てる
+      try { fs.rmSync(startsFile(), { force: true }); } catch { /* 無ければそのまま */ }
+      console.log(p.slice(5) + ' ' + book.slug + ' ' + (body.name ?? body.part ?? ''));
+      return sendJson(res, 200, { ok: true, book: bookInfo() });
     }
     // 題を直す（書名・部の名前・話の題）。原稿にも本の設定にも書かず、目録（contents.json）に控える。空の題は元へ戻す
     if (req.method === 'POST' && p === '/api/title') {

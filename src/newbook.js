@@ -21,11 +21,15 @@ export function listTemplates() {
 
 const writeContents = (dir, c) => fs.writeFileSync(contentsFileAt(dir), JSON.stringify(c, null, 2) + '\n');
 
-/** 次の原稿のファイル名（今ある番号の次。消した番号は使い回さない事になるよう、目録の中の番号も見る） */
+/** 次の原稿のファイル名（今ある番号の次。消した番号は使い回さない事になるよう、目録の中の番号とゴミ箱も見る） */
 function nextName(dir, contents) {
+  const trash = path.join(path.dirname(dir), 'trash');
+  const names = (d) => (fs.existsSync(d) ? fs.readdirSync(d).map((f) => f.replace(/\.md$/i, '')) : []);
   const used = [
-    ...(fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => f.replace(/\.md$/i, '')) : []),
+    ...names(dir),
+    ...names(trash),
     ...(contents.order ?? []).flatMap((o) => o.episodes ?? []),
+    ...(contents.trash ?? []).map((t) => t.name),
   ].filter((n) => /^\d+$/.test(n)).map(Number);
   return String(Math.max(0, ...used) + 1).padStart(4, '0');
 }
@@ -78,4 +82,84 @@ export function addPart(book) {
   applyContents(book);
   addEpisode(book, id);
   return id;
+}
+
+const sameSet = (a, b) => a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
+
+/**
+ * 並べ替え：部の並びと、どの部にどの話がどの順で入るか。今と同じ部・同じ話の入れ替えだけを受ける
+ * （足す・消すはそれぞれの口で）。部が空になってもよい
+ * @param {{ part: string, episodes: string[] }[]} order
+ */
+export function reorderBook(book, order) {
+  const c = readContentsAt(book.configDir);
+  assertNative(c);
+  if (!Array.isArray(order)) throw new Error('並びの形が違います');
+  const next = order.map((o) => ({ part: String(o?.part ?? ''), episodes: (Array.isArray(o?.episodes) ? o.episodes : []).map(String) }));
+  if (!sameSet(next.map((o) => o.part), c.order.map((o) => String(o.part)))) throw new Error('部の顔ぶれが今と違います（画面を開き直してください）');
+  if (!sameSet(next.flatMap((o) => o.episodes), c.order.flatMap((o) => (o.episodes ?? []).map(String)))) throw new Error('話の顔ぶれが今と違います（画面を開き直してください）');
+  c.order = next;
+  writeContents(book.configDir, c);
+  applyContents(book);
+}
+
+/**
+ * 話をゴミ箱へ：並びから外し、原稿を本のフォルダの trash/ へ移す（消さない）。題の控えは残す。
+ * 本の最後の一話は消せない
+ */
+export function trashEpisode(book, name) {
+  const c = readContentsAt(book.configDir);
+  assertNative(c);
+  const part = c.order.find((o) => (o.episodes ?? []).includes(name));
+  if (!part) throw new Error('話が見つかりません');
+  if (c.order.flatMap((o) => o.episodes ?? []).length <= 1) throw new Error('本の最後の一話は消せません');
+  const from = path.join(book.configDir, 'manuscript', `${name}.md`);
+  const toDir = path.join(book.configDir, 'trash');
+  const to = path.join(toDir, `${name}.md`);
+  fs.mkdirSync(toDir, { recursive: true });
+  if (fs.existsSync(to)) throw new Error(`ゴミ箱に同じ名前の原稿があります: ${name}`);
+  if (fs.existsSync(from)) fs.renameSync(from, to);
+  part.episodes = part.episodes.filter((n) => n !== name);
+  c.trash = [...(c.trash ?? []).filter((t) => t.name !== name), { name, part: String(part.part), at: new Date().toISOString() }];
+  writeContents(book.configDir, c);
+  applyContents(book);
+}
+
+/** ゴミ箱から戻す：原稿を manuscript/ へ戻し、元の部（無くなっていれば最後の部）の終わりに入れる */
+export function restoreEpisode(book, name) {
+  const c = readContentsAt(book.configDir);
+  assertNative(c);
+  const t = (c.trash ?? []).find((x) => x.name === name);
+  if (!t) throw new Error('ゴミ箱に見つかりません');
+  const from = path.join(book.configDir, 'trash', `${name}.md`);
+  const to = path.join(book.configDir, 'manuscript', `${name}.md`);
+  if (fs.existsSync(to)) throw new Error(`原稿の側に同じ名前があります: ${name}`);
+  if (fs.existsSync(from)) fs.renameSync(from, to);
+  else fs.writeFileSync(to, '', { flag: 'wx' }); // 原稿が見当たらない時は、空の話として戻す
+  const part = c.order.find((o) => String(o.part) === t.part) ?? c.order[c.order.length - 1];
+  part.episodes.push(name);
+  c.trash = c.trash.filter((x) => x.name !== name);
+  if (!c.trash.length) delete c.trash;
+  writeContents(book.configDir, c);
+  applyContents(book);
+}
+
+/** 空の部を消す（話の入った部は消せない。最後の一部も消せない）。部の名前の控えも外す */
+export function removePart(book, partId) {
+  const c = readContentsAt(book.configDir);
+  assertNative(c);
+  const part = c.order.find((o) => String(o.part) === String(partId));
+  if (!part) throw new Error('部が見つかりません');
+  if ((part.episodes ?? []).length) throw new Error('話の入った部は消せません（先に話を他の部へ移すか、ゴミ箱へ）');
+  if (c.order.length <= 1) throw new Error('最後の一部は消せません');
+  c.order = c.order.filter((o) => o !== part);
+  if (c.parts) { delete c.parts[String(partId)]; if (!Object.keys(c.parts).length) delete c.parts; }
+  writeContents(book.configDir, c);
+  applyContents(book);
+}
+
+/** ゴミ箱の中身（題は目録の控えから） */
+export function trashList(book) {
+  const c = readContentsAt(book.configDir);
+  return (c.trash ?? []).map((t) => ({ name: t.name, part: t.part, title: c.episodes?.[t.name] ?? '', at: t.at ?? null }));
 }

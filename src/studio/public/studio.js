@@ -116,7 +116,17 @@
   viewer.addListener('error', (p) => console.warn('vivliostyle', p?.content));
 
   /** 文書を読み込み、組み終わるまで待つ */
-  function load(urls, startPage) {
+  async function load(urls, startPage) {
+    // 今見ている頁が、前の読み込みの三つ目より後の文書（通して見る時の目次の先など）にあると、
+    // 文書の少ない読み込みへ替えた時に Vivliostyle がその位置を探したまま組み終わらない。先に最初の頁へ戻しておく
+    if (state.epage > 0 && containers().length) {
+      await new Promise((r) => {
+        const done = () => { viewer.removeListener('nav', done); clearTimeout(t); r(); };
+        const t = setTimeout(done, 1500);
+        viewer.addListener('nav', done);
+        viewer.navigateToPage('first');
+      });
+    }
     return new Promise((resolve) => {
       const docs = urls.map((url, i) => (i === 0 && startPage ? { url: location.origin + url, startPage } : { url: location.origin + url }));
       // readyState が一度 loading / interactive になってから complete に戻るのを待つ

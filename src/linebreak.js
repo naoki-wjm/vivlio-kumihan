@@ -7,6 +7,7 @@
 //   2. 句読点（、。）と閉じ括弧（」』）など）は、行に入りきらない時、行末に一字だけぶら下げる。
 //   3. 「？」「！」はぶら下げない。二つ続き（「。」」など）の二つ目は次の行の頭になる（書き手が言い回しで避ける）。
 //   4. ルビの付いた熟語は割らず、入りきらなければ次の行へ送る。その行は短いまま（両端揃えにして隠さない）。
+//   5. 続いたダッシュ（——）は割らず、入りきらなければ一続きで次の行へ送る（4 と同じく、その行は短いまま。2026-12-08 わーさん【おけ】）。
 // それ以外は道具が調整しない（追い出し・字間の調整はしない）。
 //
 // 字に付ける印（升は親字の数だけ。印の記号は升を取らない）：
@@ -33,6 +34,9 @@ const HALF_RE = /^[ -~]$/;
 export const charWidth = (c) => (HALF_RE.test(c) ? 0.5 : 1);
 const isHalf = (t) => !t.ruby && !t.tcy && HALF_RE.test(t.text);
 const isHalfWord = (t) => isHalf(t) && t.text !== ' ';
+// 続いたダッシュ（——）は行の境で割らない（決まり 5）。ルビ・縦中横の付いた物は数えない
+const DASHES = new Set(['—', '―', '─']);
+const isDash = (t) => !t.ruby && !t.tcy && DASHES.has(t.text);
 
 // ぶら下げてよい字（句読点と閉じ括弧）
 export const HANG = new Set([...'、。，．」』）】〕〉》］｝”’']);
@@ -301,6 +305,11 @@ export function breakTokens(tokens, charsPerLine) {
     if (isHalfWord(t)) {
       let k = cur.length;
       while (k > 0 && isHalfWord(cur[k - 1])) k--;
+      if (k > 0 && k < cur.length) carry = cur.splice(k);
+    } else if (isDash(t)) {
+      // 続いたダッシュは、行末の分も次の行へ送って一続きに（行まるごとがダッシュなら、入る所で割る）
+      let k = cur.length;
+      while (k > 0 && isDash(cur[k - 1])) k--;
       if (k > 0 && k < cur.length) carry = cur.splice(k);
     }
     flush();

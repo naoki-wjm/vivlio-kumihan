@@ -666,3 +666,15 @@ body.ro-dragging * {
 #paper p.fig-at {
   background: rgba(192, 138, 0, 0.12);
 }
+
+/* 狭い画面（スマホの縦持ち）では、下の帯を二段に：上に位置と前後の話、下に道具（ルビ・挿絵・縦中横・ダッシュ・字の大小） */
+@media (max-width: 520px) {
+  #bottom {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  #bottom .tools:not(.eps) {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+}

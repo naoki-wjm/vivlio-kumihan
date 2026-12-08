@@ -9,7 +9,7 @@
   const ui = {
     list: $('list'), listBody: $('list-body'), scroll: $('scroll'), sheet: $('sheet'), paper: $('paper'), epHead: $('ep-head'), marks: $('marks'),
     title: $('ep-title'), saveState: $('save-state'), pos: $('pos'), total: $('total'),
-    toList: $('to-list'), toSpread: $('to-spread'), epNav: $('ep-nav'), epPrev: $('ep-prev'), epNext: $('ep-next'), rubyBtn: $('ruby-btn'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'),
+    toList: $('to-list'), toSpread: $('to-spread'), epNav: $('ep-nav'), epPrev: $('ep-prev'), epNext: $('ep-next'), rubyBtn: $('ruby-btn'), tcyBtn: $('tcy-btn'), dashBtn: $('dash-btn'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'),
     rubyBox: $('ruby-box'), rubyBase: $('ruby-base'), rubyText: $('ruby-text'), rubyOk: $('ruby-ok'), rubyRemove: $('ruby-remove'), rubyCancel: $('ruby-cancel'), rubyAdjust: $('ruby-adjust'),
     figBtn: $('fig-btn'), figBox: $('fig-box'), figList: $('fig-list'), figFile: $('fig-file'), figMsg: $('fig-msg'),
     figPick: $('fig-pick'), figName: $('fig-name'), figDesc: $('fig-desc'), figOk: $('fig-ok'), figCancel: $('fig-cancel'),
@@ -589,6 +589,7 @@
     ui.scroll.hidden = false;
     document.getElementById('bottom').hidden = false;
     ui.rubyBtn.disabled = false;
+    ui.tcyBtn.disabled = ui.dashBtn.disabled = false;
     hideFig();
     ui.figBtn.hidden = state.readOnly; // 読むだけで開いた話には出さない
     ui.figBtn.disabled = false;
@@ -656,6 +657,7 @@
     document.getElementById('bottom').hidden = true;
     ui.rubyBtn.disabled = true;
     ui.figBtn.disabled = true;
+    ui.tcyBtn.disabled = ui.dashBtn.disabled = true;
     ui.title.textContent = state.book.title;
     ui.pos.textContent = '－';
     ui.total.textContent = '';
@@ -1196,6 +1198,53 @@
     drawMarksSoon();
   }
 
+  // ---- 縦中横・ダッシュ ----
+  // 縦中横：選んだ字（1〜4 字）を、紙面と同じく一升に収めて見せ、後ろに注記 ［＃「…」は縦中横］ を置く（保存すると注記の字のまま原稿に入る）
+  function applyTcy() {
+    if (state.readOnly || !state.ep) return;
+    const at = scrollNow();
+    const range = currentRange();
+    if (!range || range.collapsed) { flash('縦中横にする字を選んでください'); return; }
+    const p1 = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement).closest('p');
+    const p2 = (range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement).closest('p');
+    const frag = range.cloneContents();
+    const text = frag.textContent;
+    if (!p1 || p1 !== p2 || frag.querySelector('[data-raw]') || /[「」［］＃\n]/.test(text)) {
+      flash('一つの段落の中の、ルビや注記の無い字を選んでください');
+      return;
+    }
+    if ([...text].length > 4) { flash('縦中横は 4 字までにしてください'); return; }
+    const c = document.createElement('span');
+    c.className = 'tcy';
+    c.contentEditable = 'false';
+    c.dataset.raw = text;
+    c.textContent = text.replace(/[！-～]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+    const note = document.createElement('span');
+    note.className = 'note';
+    note.contentEditable = 'false';
+    note.dataset.raw = '［＃「' + text + '」は縦中横］';
+    note.textContent = note.dataset.raw;
+    range.deleteContents();
+    range.insertNode(note);
+    range.insertNode(c);
+    p1.normalize();
+    for (const n of [c.previousSibling, note.nextSibling]) if (n?.nodeType === Node.TEXT_NODE && !n.data) n.remove();
+    returnToPaper(note, at);
+    dirty();
+    drawMarksSoon();
+  }
+
+  // ダッシュ：カーソルの位置に ——（U+2014 を二つ）。選んでいれば置き換える。打つのと同じ扱いで、取り消しも効く
+  function insertDash() {
+    if (state.readOnly || !state.ep) return;
+    const range = currentRange();
+    if (!range) { flash('ダッシュを入れる所にカーソルを置いてください'); return; }
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.execCommand('insertText', false, '——');
+  }
+
   function removeRuby() {
     const r = state.rubyTarget;
     if (!r) return;
@@ -1396,8 +1445,10 @@
     requestAnimationFrame(showPos);
   });
   // ボタンを押しても紙面の選択が消えないように
-  for (const b of [ui.rubyBtn, ui.zoomIn, ui.zoomOut]) b.addEventListener('mousedown', (e) => e.preventDefault());
+  for (const b of [ui.rubyBtn, ui.tcyBtn, ui.dashBtn, ui.zoomIn, ui.zoomOut]) b.addEventListener('mousedown', (e) => e.preventDefault());
   ui.rubyBtn.addEventListener('click', openRubyForSelection);
+  ui.tcyBtn.addEventListener('click', applyTcy);
+  ui.dashBtn.addEventListener('click', insertDash);
   ui.figBtn.addEventListener('mousedown', (e) => e.preventDefault()); // 紙面のカーソルを残す
   ui.figBtn.addEventListener('click', () => { if (ui.figBox.hidden) openFig(); else hideFig(); });
   ui.figList.addEventListener('click', (e) => {

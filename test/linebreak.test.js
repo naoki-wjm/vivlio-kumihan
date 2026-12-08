@@ -246,3 +246,14 @@ describe('改ページ', () => {
     assert.deepEqual(lines('あいうえお［＃改ページ］か', 5), ['あいうえお[改]', 'か']);
   });
 });
+
+describe('続いたダッシュ（決まり 5）', () => {
+  const lines = (s, n) => breakParagraph(s, n).map((l) => l.text);
+  test('行の境で割らず、一続きで次の行へ送る（その行は短いまま）', () => {
+    assert.deepEqual(lines('あいうえおかきく——けこ', 9), ['あいうえおかきく', '——けこ']);
+    assert.deepEqual(lines('あいう——えお', 5), ['あいう——', 'えお']);
+  });
+  test('行まるごとがダッシュなら、入る所で割る', () => {
+    assert.deepEqual(lines('——————————', 4), ['————', '————', '——']);
+  });
+});

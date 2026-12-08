@@ -11,6 +11,7 @@
     mTop: $('m-top'), mInner: $('m-inner'), restNote: $('rest-note'),
     font: $('font'), fontCustom: $('font-custom'), fontCustomLabel: $('font-custom-label'),
     showTitles: $('show-titles'), brk: $('break'), sep: $('sep'), sepLabel: $('sep-label'),
+    runLeft: $('run-left'), runRight: $('run-right'),
     problems: $('problems'), save: $('save'), reset: $('reset'), state: $('state'),
   };
   $('to-spread').href = BASE + '/';
@@ -46,6 +47,8 @@
     ui.showTitles.checked = !!v.showEpisodeTitles;
     ui.brk.value = v.episodeBreak;
     ui.sep.value = v.episodeSeparator;
+    ui.runLeft.value = v.runningHead.left;
+    ui.runRight.value = v.runningHead.right;
     sync();
   }
 
@@ -71,6 +74,7 @@
       showEpisodeTitles: ui.showTitles.checked,
       episodeBreak: ui.brk.value,
       episodeSeparator: ui.sep.value,
+      runningHead: { left: ui.runLeft.value, right: ui.runRight.value },
     };
   }
 
@@ -163,6 +167,7 @@
       ui.trim.append(...choices.trims.map((t) => option(t.id, `${t.label} ${t.size[0]}×${t.size[1]}mm`)), option('custom', 'その他（数字で書く）'));
       ui.font.append(option('none', '指定なし（テーマの書体）'), ...choices.fonts.map((f) => option(f.id, f.label)), option('custom', 'その他（名前で書く）'));
       ui.brk.append(...choices.breaks.map((b) => option(b.id, b.label)));
+      for (const s of [ui.runLeft, ui.runRight]) s.append(...choices.runnings.map((r) => option(r.id, r.label)));
       ui.charsLabel.hidden = !j.vertical;
       saved = j.values;
       fill(saved);

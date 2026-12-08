@@ -184,8 +184,9 @@ export function planPart(book, layout, part, opts = {}) {
     lines.forEach((line, li) => {
       if (li < lead) return;
       if (!line.trim()) { blanks++; return; }
-      // 絵の頁の直後の空行は空けない（次の頁は一行目から。既刊の挿絵の後ろの頁と同じ）
-      let run = afterFigure ? 0 : blanks;
+      // 絵の頁の直後の空行は、既定では空けない（次の頁は一行目から）。本の設定 blankAfterFigure: "keep" の本は、
+      // 原稿の空行のまま次の頁の頭を空ける（縦式で組んだ既刊はこちら）
+      let run = afterFigure && book.blankAfterFigure !== 'keep' ? 0 : blanks;
       blanks = 0;
       afterFigure = false;
       const src = `${ep.id}:${ep.bodyLine + li}`;

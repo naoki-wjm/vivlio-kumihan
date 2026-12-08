@@ -1,10 +1,10 @@
 // 設定の画面が読み書きする、本の設定（book.json）の中の値。
-//   判型・字の大きさ・行送り・一頁の行数・一行の字数・余白（天・ノド）・書体・話の題を出すか・話の間・区切りの記号
+//   判型・字の大きさ・行送り・一頁の行数・一行の字数・余白（天・ノド）・書体・話の題を出すか・話の間・区切りの記号・柱
 // 書くのは本のフォルダの book.json だけ。書く前の中身は book.json.bak に控える。
 // 数字が判型に入らない時は書かず、何がどれだけ足りないかを返す（src/fixed.js の歯止めと同じ言葉）。
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_LAYOUT, computeLayout } from './layout.js';
+import { DEFAULT_LAYOUT, computeLayout, runningSpec, RUNNING_KINDS } from './layout.js';
 import { fitProblems, episodeBreakOf } from './fixed.js';
 
 /** 判型の選び（仕上がりの横 × 縦、mm） */
@@ -26,6 +26,14 @@ export const BREAKS = [
   { id: 'run-in', label: '追い込み（改頁せず、区切りの記号を挟む）' },
   { id: 'recto', label: '改丁（次の奇数頁から）' },
   { id: 'verso', label: '見開きの右から（次の偶数頁から）' },
+];
+
+/** 柱（頁の下の端の見出し）に出す物。左＝奇数頁・右＝偶数頁（右綴じ） */
+export const RUNNINGS = [
+  { id: 'part', label: '部の名前' },
+  { id: 'book', label: '書名' },
+  { id: 'episode', label: '話の題' },
+  { id: 'none', label: '出さない（ノンブルだけ）' },
 ];
 
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -50,6 +58,7 @@ function valuesOf(raw) {
     showEpisodeTitles: raw.showEpisodeTitles ?? true,
     episodeBreak: episodeBreakOf(raw),
     episodeSeparator: raw.episodeSeparator ?? '＊',
+    runningHead: runningSpec(raw),
   };
 }
 
@@ -98,6 +107,19 @@ function merge(raw, v) {
     const s = String(v.episodeSeparator).replace(/[\r\n]/g, '').trim();
     if (s) next.episodeSeparator = s; else delete next.episodeSeparator;
   }
+  if (v.runningHead !== undefined) {
+    const h = {};
+    for (const k of ['left', 'right']) {
+      const x = v.runningHead?.[k];
+      if (!RUNNING_KINDS.includes(x)) throw new Error('柱の選びが分かりません');
+      h[k] = x;
+    }
+    // 左右とも既定（部の名前）なら書かない。変えていなければ元の書き方のまま
+    if (JSON.stringify(h) !== JSON.stringify(cur.runningHead)) {
+      if (h.left === 'part' && h.right === 'part') delete next.runningHead;
+      else next.runningHead = h;
+    }
+  }
   return next;
 }
 
@@ -119,7 +141,7 @@ function describe(raw) {
 
 export function readSettings(bookDir) {
   const raw = readRaw(bookDir);
-  return { title: raw.title ?? '', ...describe(raw), choices: { trims: TRIMS, fonts: FONTS, breaks: BREAKS } };
+  return { title: raw.title ?? '', ...describe(raw), choices: { trims: TRIMS, fonts: FONTS, breaks: BREAKS, runnings: RUNNINGS } };
 }
 
 /**

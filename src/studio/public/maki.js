@@ -587,6 +587,7 @@
     ui.epHead.contentEditable = PLAIN;
     ui.list.hidden = true;
     ui.scroll.hidden = false;
+    document.getElementById('bottom').hidden = false;
     ui.rubyBtn.disabled = false;
     hideFig();
     ui.figBtn.hidden = state.readOnly; // 読むだけで開いた話には出さない
@@ -651,6 +652,8 @@
     hideFig();
     ui.scroll.hidden = true;
     ui.list.hidden = false;
+    // 一覧の間は下の帯（位置・前後の話・ルビ・挿絵・字の大小）を畳む。どれも紙面を開いている時だけ働く
+    document.getElementById('bottom').hidden = true;
     ui.rubyBtn.disabled = true;
     ui.figBtn.disabled = true;
     ui.title.textContent = state.book.title;

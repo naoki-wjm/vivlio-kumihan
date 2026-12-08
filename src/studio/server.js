@@ -17,6 +17,7 @@ import { exportForVault } from '../export.js';
 import { listTemplates, createBook, addEpisode, addPart, reorderBook, trashEpisode, restoreEpisode, removePart, trashList, addFrontPage, removeFrontPage } from '../newbook.js';
 import { readSettings, applySettings, setPartCover } from '../settings.js';
 import { readPictures, setPicture, saveImage, imagePath, MAX_IMAGE_BYTES } from '../pictures.js';
+import { startBuild, runState, listOutputs, outputPath } from './runner.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, 'public');
@@ -502,6 +503,42 @@ export async function startStudio(shelfDir, { port = 13300, host = '127.0.0.1', 
           } catch (e) {
             return sendJson(res, 400, { error: String(e.message ?? e) });
           }
+        }
+        // 出来た物（PDF・EPUB）：一覧と組む様子（GET /api/outputs）・組む（POST /api/outputs）・開く（GET /out/<名前>）
+        if (m[2] === '/api/outputs' || m[2].startsWith('/out/')) {
+          if (!listBooks(shelf).some((b) => b.slug === slug)) return sendJson(res, 404, { error: `本が見つかりません: ${slug}` });
+          const dir = path.join(shelf, slug);
+          try {
+            const outSlug = loadBook(dir).slug;
+            const state = () => ({ ...runState(slug), files: listOutputs(outSlug) });
+            if (req.method === 'GET' && m[2] === '/api/outputs') return sendJson(res, 200, state());
+            if (req.method === 'POST' && m[2] === '/api/outputs') {
+              const body = JSON.parse((await readBody(req)) || '{}');
+              startBuild(slug, dir, { pdf: body.pdf !== false, epub: body.epub !== false, booklet: !!body.booklet }, (code) => {
+                opened.delete(slug); // 組んだ HTML が置き場を共にするので、見開き・巻物は次に開く時に作り直す
+                console.log(`画面から組みました ${slug}（${code === 0 ? '出来ました' : '止まりました ' + code}）`);
+              });
+              console.log(`画面から組み始めました ${slug}`);
+              return sendJson(res, 200, state());
+            }
+            if (req.method === 'GET' && m[2].startsWith('/out/')) {
+              const name = decodeURIComponent(m[2].slice('/out/'.length));
+              const f = outputPath(outSlug, name);
+              if (!f || !fs.existsSync(f)) return sendJson(res, 404, { error: `ありません: ${name}` });
+              const epub = name.endsWith('.epub');
+              res.writeHead(200, {
+                'Content-Type': epub ? 'application/epub+zip' : 'application/pdf',
+                // EPUB は受け取って本のアプリで開く形に。PDF はその場で開く
+                'Content-Disposition': `${epub ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`,
+                'Content-Length': fs.statSync(f).size,
+                'Cache-Control': 'no-store',
+              });
+              return fs.createReadStream(f).pipe(res);
+            }
+          } catch (e) {
+            return sendJson(res, 400, { error: String(e.message ?? e) });
+          }
+          return sendJson(res, 405, { error: 'その使い方はできません' });
         }
         // 本の絵（images/）：一覧と当てた絵（GET /api/pictures）・当てる（POST /api/pictures）・足す（POST /api/images?name=）・見る（GET /img/<名前>）
         if (m[2] === '/api/pictures' || m[2] === '/api/images' || m[2].startsWith('/img/')) {

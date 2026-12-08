@@ -198,6 +198,12 @@
 
   function drawPictures(d) {
     pics.box.hidden = false;
+    const z = d.drawSize;
+    if (z) {
+      $('pic-size').textContent = `表紙・扉・章扉を描く大きさ：仕上がり ${z.trim[0]}×${z.trim[1]}mm に塗り足し ${z.bleed}mm を四方に足して ${z.mm[0]}×${z.mm[1]}mm。`
+        + `カラー・グレーは 350dpi で ${z.px350[0]}×${z.px350[1]} 画素、白黒の線画は 600dpi で ${z.px600[0]}×${z.px600[1]} 画素。`
+        + `塗り足しの ${z.bleed}mm は断ち落とされるので、字や顔は内側に。縦横比が違う絵は白地の真ん中に収めます。`;
+    }
     pics.list.replaceChildren(...d.images.map((im) => {
       const f = document.createElement('figure');
       const img = document.createElement('img');
@@ -289,4 +295,73 @@
   });
 
   loadPictures().catch((e) => { pics.box.hidden = false; pics.state.textContent = `絵の一覧が読めません: ${e.message}`; });
+
+  // ---- 組んで見る：一冊まるごと組み、出来た PDF・EPUB を開く ----
+  const outs = { box: $('outs'), go: $('out-go'), state: $('out-state'), list: $('out-list'), logBox: $('out-log-box'), log: $('out-log'), pdf: $('out-pdf'), booklet: $('out-booklet'), epub: $('out-epub') };
+  let outTimer = null;
+  const sizeText = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
+  const timeText = (ms) => {
+    const d = new Date(ms);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
+
+  function drawOutputs(s) {
+    outs.box.hidden = false;
+    outs.go.disabled = !!s.running;
+    if (s.running) outs.state.textContent = `組んでいます…（${Math.round((Date.now() - s.startedAt) / 1000)} 秒）`;
+    else if (s.code === 0) outs.state.textContent = `出来ました（${Math.round((s.endedAt - s.startedAt) / 1000)} 秒）`;
+    else if (s.code != null) outs.state.textContent = '止まりました。下の「組んだ時の知らせ」を見てください';
+    else outs.state.textContent = '';
+    outs.list.replaceChildren(...(s.files ?? []).map((f) => {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = `${BASE}/out/${encodeURIComponent(f.name)}`;
+      a.textContent = f.label;
+      if (f.kind !== 'epub') a.target = '_blank';
+      const meta = document.createElement('span');
+      meta.className = 'out-meta';
+      meta.textContent = `${sizeText(f.size)}・${timeText(f.mtime)}`;
+      li.append(a, meta);
+      return li;
+    }));
+    if (!(s.files ?? []).length) {
+      const li = document.createElement('li');
+      li.className = 'hint';
+      li.textContent = 'まだ組んだ物がありません。';
+      outs.list.append(li);
+    }
+    outs.logBox.hidden = !(s.log ?? []).length;
+    outs.log.textContent = (s.log ?? []).join('\n');
+    clearTimeout(outTimer);
+    if (s.running) outTimer = setTimeout(() => loadOutputs().catch(() => {}), 1500);
+  }
+
+  async function loadOutputs() {
+    const r = await fetch(BASE + '/api/outputs', { cache: 'no-store' });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error ?? r.statusText);
+    drawOutputs(j);
+  }
+
+  outs.pdf.addEventListener('change', () => { outs.booklet.disabled = !outs.pdf.checked; });
+  outs.go.addEventListener('click', async () => {
+    outs.go.disabled = true;
+    outs.state.textContent = '組み始めます…';
+    try {
+      const r = await fetch(BASE + '/api/outputs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pdf: outs.pdf.checked, epub: outs.epub.checked, booklet: outs.pdf.checked && outs.booklet.checked }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? r.statusText);
+      drawOutputs(j);
+    } catch (e) {
+      outs.go.disabled = false;
+      outs.state.textContent = `組めません: ${e.message}`;
+    }
+  });
+
+  loadOutputs().catch((e) => { outs.box.hidden = false; outs.state.textContent = `出来た物が読めません: ${e.message}`; });
 })();

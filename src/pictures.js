@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadBook, imageSize, IMAGES_DIR, markColophon, partCoverShown } from './build.js';
 import { loadManuscripts } from './manuscript.js';
+import { DEFAULT_LAYOUT } from './layout.js';
 import { resolveSourceDir } from './source.js';
 
 const EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
@@ -70,6 +71,19 @@ function partsOf(dir) {
 const fileOf = (p) => (p ? path.basename(String(p)) : null);
 
 /** 表紙・書名の扉・各部の章扉に当ててある絵（images/ の名前。当てていなければ null）と、絵の一覧 */
+/**
+ * 頁いっぱいの絵（表紙・扉・章扉）を描く時の大きさ。仕上がりに塗り足しを四方に足した mm と、350dpi・600dpi の画素。
+ * 頁と縦横比がほぼ同じ絵は頁いっぱいに敷くので、この比で描けば端まで切れずに出る
+ */
+export function drawSize(layout = {}) {
+  const L = { ...DEFAULT_LAYOUT, ...layout };
+  const [w, h] = L.trim.map(Number);
+  const bleed = Number(L.bleed ?? 0);
+  const mm = [w + 2 * bleed, h + 2 * bleed];
+  const px = (dpi) => mm.map((v) => Math.round((v / 25.4) * dpi));
+  return { trim: [w, h], bleed, mm, px350: px(350), px600: px(600) };
+}
+
 export function readPictures(dir) {
   const raw = JSON.parse(fs.readFileSync(bookFile(dir), 'utf8'));
   const cfg = new Map((Array.isArray(raw.parts) ? raw.parts : []).map((p) => [String(p.id), p]));
@@ -81,6 +95,7 @@ export function readPictures(dir) {
     backCover: fileOf(raw.backCoverImage),
     board: fileOf(raw.boardImage),
     boardBack: fileOf(raw.boardBackImage),
+    drawSize: drawSize(raw.layout),
     parts: partsOf(dir).map((p) => ({
       id: p.id,
       title: p.title,

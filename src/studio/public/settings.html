@@ -16,6 +16,24 @@
 </header>
 <main>
   <p id="lead">読み込み中…</p>
+
+  <!-- 出来た物：一冊まるごと組んで、PDF・EPUB をこの画面から開く（スマホからも） -->
+  <fieldset id="outs" hidden>
+    <legend>組んで見る（PDF・EPUB）</legend>
+    <div class="row">
+      <label><input id="out-pdf" type="checkbox" checked> PDF（絵があれば読む用も）</label>
+      <label><input id="out-booklet" type="checkbox"> コピー本用</label>
+      <label><input id="out-epub" type="checkbox" checked> EPUB</label>
+    </div>
+    <div class="row">
+      <button id="out-go" type="button">一冊まるごと組む</button>
+      <span id="out-state"></span>
+    </div>
+    <ul id="out-list" class="out-list"></ul>
+    <details id="out-log-box" hidden><summary>組んだ時の知らせ</summary><pre id="out-log"></pre></details>
+    <p class="hint">組むのは原稿の写し（無ければ元の原稿）から。一冊で数十秒かかります。PDF は押すとその場で開き、EPUB は受け取って本のアプリで開きます。</p>
+  </fieldset>
+
   <form id="form" hidden autocomplete="off">
 
     <fieldset>
@@ -100,6 +118,7 @@
       <span id="pic-state"></span>
     </div>
     <p class="hint">絵は本のフォルダの images に入ります（同じ名前があれば別の名前にして、上書きしません）。本文の挿絵は巻物の「挿絵」から差し込めます。</p>
+    <p id="pic-size" class="hint"></p>
     <div id="pic-list" class="pic-list"></div>
     <div id="pic-slots"></div>
   </fieldset>

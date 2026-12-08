@@ -8,6 +8,15 @@
   break-before: auto;
 }
 
+/* 話と話の間だけは、紙が改頁・改丁・見開きの右からの本なら、電子でも次の画面から始める
+ * （電子には左右の頁が無いので、どれも改頁。編の頭の話には付けないので、白紙は挟まらない）。追い込みの本は区切りの記号のまま */
+.kh-body.break-page .kh-episode + .kh-episode,
+.kh-body.break-recto .kh-episode + .kh-episode,
+.kh-body.break-verso .kh-episode + .kh-episode {
+  break-before: page;
+  page-break-before: always;
+}
+
 .page-break {
   break-before: auto;
   height: 0;
@@ -18,13 +27,10 @@
   margin-block-start: 3em;
 }
 
-/* 章扉は絵の頁。題は絵の中にあるので、読み上げ用に残して見た目では隠す */
+/* 章扉は絵の頁。題は絵の中にあるので出さない（読み上げは絵の説明 alt に題がある）。
+ * 1px の箱に押し込んで隠す書き方は、position・clip を読まない読書アプリ（Android の一部）で縦書きが一字ずつ折れて崩れるので使わない */
 .kh-part-cover.has-image .kh-part-title {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
+  display: none;
 }
 .kh-part-cover-image {
   width: auto;
@@ -33,17 +39,13 @@
   max-height: 100%;
 }
 
-/* 扉の絵：絵を見せ、書名の字は読み上げ用に残して隠す */
+/* 扉の絵：絵を見せ、書名・作者名の字は出さない（読み上げは絵の説明 alt に書名。章扉と同じ理由で display: none） */
 .kh-title.has-image {
   margin: 0;
 }
 .kh-title.has-image .kh-book-title,
 .kh-title.has-image .kh-book-author {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
+  display: none;
 }
 .kh-title-image {
   display: block;

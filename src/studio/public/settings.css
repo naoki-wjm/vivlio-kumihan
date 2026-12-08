@@ -153,3 +153,32 @@ label.pick-file input[type="file"] {
   flex: 1;
   min-width: 0;
 }
+
+/* 組んで見る：出来た物の一覧 */
+.out-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+.out-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid #eee;
+}
+.out-list a {
+  font-size: 15px;
+}
+.out-meta {
+  color: #888;
+  font-size: 12px;
+}
+#out-log {
+  max-height: 16em;
+  overflow: auto;
+  font-size: 11px;
+  white-space: pre-wrap;
+  background: #f6f5f1;
+  padding: 6px;
+}

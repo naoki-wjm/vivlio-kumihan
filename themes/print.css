@@ -42,8 +42,35 @@
   break-before: page;
 }
 
-.kh-title {
-  padding-inline-start: 30%;
+/* 字の扉・字の章扉（絵の無い時）：紙では、左右は版面の真ん中、天地は真ん中より上に置く。書名・部の名前の行が真ん中、作者名はその左 */
+html.kh-title-page:not(.has-image),
+html.kh-title-page:not(.has-image) body,
+html.kh-part-cover:not(.has-image),
+html.kh-part-cover:not(.has-image) body {
+  block-size: 100%;
+  inline-size: 100%;
+  margin: 0;
+}
+.kh-title:not(.has-image),
+section.kh-part-cover:not(.has-image) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  /* 天地：書名・部の名前は天から 2 割下がった所から（長い書名は下へ伸びる）、作者名は天地の真ん中から。
+   * 縦書きの margin-inline-start の % は版面の天地の長さに対して */
+  align-items: flex-start;
+  block-size: 100%;
+  inline-size: 100%;
+  padding: 0;
+  box-sizing: border-box;
+}
+.kh-title:not(.has-image) .kh-book-title,
+section.kh-part-cover:not(.has-image) .kh-part-title {
+  margin: 0;
+  margin-inline-start: 20%;
+}
+.kh-title:not(.has-image) .kh-book-author {
+  margin-inline-start: 50%;
 }
 
 /* 扉の絵（本の設定 titleImage）：自動生成 CSS が頁の背景に敷く。書名の字は絵の中にあるので隠す（読み上げ・目次の頁番号のために残す） */

@@ -20,6 +20,31 @@ import { readPictures, setPicture, saveImage, imagePath, MAX_IMAGE_BYTES } from 
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, 'public');
+
+/**
+ * 鯖の版の歯止め。src/ の下（画面の public/ も含む）のどれかが、鯖を立てた後に変わっていたら、
+ * 本の設定・目録・並び・絵の当て先を書く口を断る（画面だけ新しく鯖が古いと、知らない項目を落として書くため。2026-12-08 の事故）。
+ * 原稿の本文の保存（/api/episode・/api/para）と頁の始まりの控え（/api/starts）は断らない（打った字を失わせない）
+ */
+function codeStamp(dir = path.join(ROOT, 'src')) {
+  let n = 0;
+  let latest = 0;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const f = path.join(dir, e.name);
+    if (e.isDirectory()) { const s = codeStamp(f); n += s.n; latest = Math.max(latest, s.latest); continue; }
+    if (!/\.(js|mjs|html|css)$/.test(e.name)) continue;
+    n++;
+    latest = Math.max(latest, fs.statSync(f).mtimeMs);
+  }
+  return { n, latest };
+}
+const BOOT_STAMP = codeStamp();
+const TEXT_WRITES = new Set(['/api/episode', '/api/para', '/api/starts']);
+export function codeChangedSinceBoot() {
+  const s = codeStamp();
+  return s.n !== BOOT_STAMP.n || s.latest !== BOOT_STAMP.latest;
+}
+export const STALE_MESSAGE = '道具の中身が、鯖を立てた後に変わっています。本の設定を壊さないよう、書き込みを止めました。鯖を立て直してから、画面を開き直してください（原稿の本文の保存は続けられます）';
 const require = createRequire(import.meta.url);
 
 const TYPES = {
@@ -419,6 +444,10 @@ export async function startStudio(shelfDir, { port = 13300, host = '127.0.0.1', 
     try {
       const url = new URL(req.url, `http://${host}`);
       const p = url.pathname;
+      if (req.method === 'POST' && !TEXT_WRITES.has(p.replace(/^\/b\/[^/]+/, '')) && codeChangedSinceBoot()) {
+        console.log('書き込みを断りました（鯖を立てた後に道具の中身が変わっています）: ' + p);
+        return sendJson(res, 409, { error: STALE_MESSAGE });
+      }
       if (req.method === 'GET' && (p === '/' || p === '/index.html')) return sendFile(res, path.join(PUBLIC, 'top.html'));
       if (req.method === 'GET' && p === '/api/books') return sendJson(res, 200, { books: listBooks(shelf) });
       // 新しい本：テンプレートの一覧と、本棚に本のフォルダを作る口

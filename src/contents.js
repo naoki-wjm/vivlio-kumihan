@@ -34,7 +34,10 @@ export function applyContents(book) {
   book.title = c.title ?? book.baseTitles.title;
   (book.parts ?? []).forEach((p, i) => {
     const k = partKey(p, i);
+    // 柱の名前（部の設定 running）が元の部の名前と同じなら、名前を直した時に柱も一緒に直す（違う字の柱はそのまま）
+    if (p.running === p.title && p.running === book.baseTitles.parts[k]) p.baseRunning ??= p.running;
     p.title = c.parts?.[k] ?? book.baseTitles.parts[k];
+    if (p.baseRunning != null) p.running = p.title;
   });
   return book;
 }

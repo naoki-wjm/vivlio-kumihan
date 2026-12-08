@@ -12,7 +12,9 @@
     "build": "node src/cli.js",
     "inspect": "node src/cli.js --inspect",
     "studio": "node src/cli.js --studio",
-    "browser": "browsers install chrome@158.0.8127.88 --path .browsers"
+    "browser": "browsers install chrome@158.0.8127.88 --path .browsers",
+    "test": "node --test test/*.test.js",
+    "test:local": "node test-local/reference.mjs"
   },
   "dependencies": {
     "@vivliostyle/cli": "11.6.0",

@@ -32,6 +32,7 @@ function parseArgs(argv) {
     else if (a === '--browser-lines') opts.browserLines = true;
     else if (a === '--trial-lines') { /* 昔の印（試しの組み方）。今は既定なので何もしない */ }
     else if (a === '--port') opts.port = Number(argv[++i]);
+    else if (a === '--inspect-port') opts.inspectPort = Number(argv[++i]); // 組むだけ測る時の preview の口（既定 13190。同時に幾つも測る時に分ける）
     else if (a === '--source') opts.source = argv[++i];
     else if (a === '--help' || a === '-h') opts.help = true;
     else if (!opts.book) opts.book = a;
@@ -119,7 +120,7 @@ async function main() {
     if (!browser) throw new Error('--inspect にはブラウザの場所が要ります（.browsers/ か KUMIHAN_BROWSER）');
     const { file } = writeConfig(book, g, 'pdf');
     const t0 = now();
-    const res = await inspectLayout({ root: ROOT, configFile: file, browser });
+    const res = await inspectLayout({ root: ROOT, configFile: file, browser, ...(opts.inspectPort ? { port: opts.inspectPort } : {}) });
     const totalMs = now() - t0;
     const L = g.layout;
     console.log(`組むだけ: 頁数 ${res.pageCount} / サーバー起動 ${sec(res.serverMs)}s / 組版 ${sec(res.layoutMs)}s / 合計 ${sec(totalMs + g.genMs)}s（HTML 生成込み）`);

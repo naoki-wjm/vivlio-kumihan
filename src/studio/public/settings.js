@@ -235,8 +235,10 @@
       return row;
     };
     const rows = [
-      slot('表紙', d.cover, { kind: 'cover' }, '電子書籍の表紙と、読む用 PDF の最初の頁に使います（入稿用の PDF には入りません）'),
-      slot('裏表紙', d.backCover, { kind: 'back' }, '読む用 PDF の最後の頁に使います'),
+      slot('カバー（表）', d.cover, { kind: 'cover' }, '読む用 PDF の 1 頁目と、電子書籍の表紙に使います（入稿用の PDF には入りません）'),
+      slot('表紙', d.board, { kind: 'board' }, '読む用 PDF のカバーの次の頁と、コピー本の外側の一枚に使います'),
+      slot('裏表紙', d.boardBack, { kind: 'boardBack' }, '読む用 PDF のカバー（裏）の前の頁と、コピー本の外側の一枚に使います'),
+      slot('カバー（裏）', d.backCover, { kind: 'back' }, '読む用 PDF の最後の頁に使います'),
       slot('書名の扉', d.titleImage, { kind: 'title' }, '扉の頁いっぱいに敷きます（無ければ字の扉）'),
       ...d.parts.filter((p) => !p.colophon && p.coverShown !== false).map((p) => slot(`章扉：${p.title}`, p.cover, { kind: 'part', id: p.id }, '章扉の頁いっぱいに敷きます（章扉を出さない部では使いません）')),
     ];

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as mupdf from 'mupdf';
-import { imposeSaddle, bookletSequence, roundUp4, coverFit, makeReadingPdf, makeBookletPdf, outputNames } from '../src/outputs.js';
+import { imposeSaddle, bookletSequence, roundUp4, coverFit, imageFit, readingFrame, makeReadingPdf, makeBookletPdf, outputNames } from '../src/outputs.js';
 
 test('右綴じの面付け：8 頁なら外側の一枚の表は [1, 8]（左半分に 1 頁）、真ん中の一枚の裏は [5, 4]', () => {
   assert.deepEqual(imposeSaddle(8), [
@@ -74,6 +74,19 @@ const markOf = (doc, xobj) => {
   if (m) return Number(m[1]);
   return /\/Im0 Do/.test(s) ? 'image' : '?';
 };
+
+test('読む用 PDF の前後：カバー（表）・表紙／裏表紙・カバー（裏）。カバーだけなら表紙の場所は白頁', () => {
+  assert.deepEqual(readingFrame({ cover: 'C', board: 'B', boardBack: 'b', back: 'c' }), { head: ['C', 'B'], tail: ['b', 'c'] });
+  assert.deepEqual(readingFrame({ cover: 'C', back: 'c' }), { head: ['C', null], tail: [null, 'c'] });
+  assert.deepEqual(readingFrame({ board: 'B', boardBack: 'b' }), { head: ['B'], tail: ['b'] });
+  assert.deepEqual(readingFrame({}), { head: [], tail: [] });
+});
+
+test('絵の置き方：縦横比がほぼ同じなら敷く、違えば白地の真ん中に収める', () => {
+  assert.deepEqual(imageFit(1000, 1500, 100, 150), { x: 0, y: 0, w: 100, h: 150 });
+  const f = imageFit(200, 100, 100, 150); // 横長の挿し絵
+  assert.deepEqual([f.w, f.h, f.x, f.y], [100, 50, 0, 50]);
+});
 
 test('読む用 PDF：表紙・見返し・本文・見返し・裏表紙。どの頁も仕上がりの大きさ', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kh-out-'));

@@ -9,7 +9,7 @@
 //     node src/cli.js --studio            （books-local の本を並べたトップが開く。本の設定フォルダを渡しても、その親の本棚を出す）
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, now, sec, loadBook, findBrowser, generate, writeConfig, runVivliostyle, lineModeText, coverFile, backCoverFile } from './build.js';
+import { ROOT, now, sec, loadBook, findBrowser, generate, writeConfig, runVivliostyle, lineModeText, coverFile, bookImageFile } from './build.js';
 import { inspectLayout } from './inspect.js';
 
 const USAGE = '使い方: node src/cli.js <本の設定フォルダ> [--format pdf,epub] [--only <編id|話id>] [--parallel] [--source auto|copy|original] [--html-only] [--inspect] [--export] [--studio [--port N]] [--browser-lines] [--booklet [--booklet-no-covers]] [--outputs-only]';
@@ -194,20 +194,23 @@ async function main() {
 async function makeOutputs(book, pdf, opts) {
   const { makeReadingPdf, makeBookletPdf, outputNames } = await import('./outputs.js');
   const names = outputNames(pdf);
-  const cover = coverFile(book);
-  const back = backCoverFile(book);
-  if (book.coverImage && !cover) console.log(`注意: 表紙の絵が見つかりません（coverImage: ${book.coverImage}）`);
-  if (book.backCoverImage && !back) console.log(`注意: 裏表紙の絵が見つかりません（backCoverImage: ${book.backCoverImage}）`);
-  if (cover || back) {
+  const img = {};
+  for (const [k, key, label] of [['cover', 'coverImage', 'カバー（表）'], ['board', 'boardImage', '表紙'], ['boardBack', 'boardBackImage', '裏表紙'], ['back', 'backCoverImage', 'カバー（裏）']]) {
+    img[k] = bookImageFile(book, key);
+    if (book[key] && !img[k]) console.log(`注意: ${label}の絵が見つかりません（${key}: ${book[key]}）`);
+  }
+  const has = (k) => (img[k] ? 'あり' : 'なし');
+  if (img.cover || img.board || img.boardBack || img.back) {
     const t0 = now();
-    const r = await makeReadingPdf({ pdf, out: names.read, cover, back });
-    console.log(`読む用: ${sec(now() - t0)}s → ${r.out}（${r.pages} 頁。表紙${cover ? 'あり' : 'なし'}・裏表紙${back ? 'あり' : 'なし'}）`);
+    const r = await makeReadingPdf({ pdf, out: names.read, ...img });
+    console.log(`読む用: ${sec(now() - t0)}s → ${r.out}（${r.pages} 頁。カバー表${has('cover')}・表紙${has('board')}・裏表紙${has('boardBack')}・カバー裏${has('back')}）`);
   } else {
-    console.log('読む用: 表紙・裏表紙の絵が無い本なので作りません（coverImage・backCoverImage）');
+    console.log('読む用: カバー・表紙・裏表紙の絵が無い本なので作りません');
   }
   if (opts.booklet) {
     const t0 = now();
-    const r = await makeBookletPdf({ pdf, out: names.booklet, cover, back, covers: !opts.bookletNoCovers });
+    // コピー本の外側の一枚は、表紙・裏表紙（白黒の表紙）があればそれ、無ければカバー
+    const r = await makeBookletPdf({ pdf, out: names.booklet, cover: img.board ?? img.cover, back: img.boardBack ?? img.back, covers: !opts.bookletNoCovers });
     console.log(`コピー本用: ${sec(now() - t0)}s → ${r.out}（紙 ${r.sheets} 枚・${r.pages} 頁のうち白頁 ${r.blanks}。両面・短辺とじで刷り、重ねて二つに折って真ん中を留める）`);
   }
 }

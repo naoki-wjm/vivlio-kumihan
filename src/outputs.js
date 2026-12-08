@@ -56,6 +56,24 @@ export function imposeSaddle(total, { rtl = true } = {}) {
 }
 
 /** 絵を w×h の枠いっぱいに敷く（縦横比を保ち、はみ出す分は切る）時の置き場 */
+/**
+ * 読む用 PDF の前後に足す頁（絵の道筋。null は白頁）。
+ * 前：カバー（表）→ 表紙、後ろ：裏表紙 → カバー（裏）。カバーがあれば表紙・裏表紙の場所は白頁で埋める
+ */
+export function readingFrame({ cover = null, board = null, boardBack = null, back = null } = {}) {
+  const head = cover ? [cover, board] : board ? [board] : [];
+  const tail = back ? [boardBack, back] : boardBack ? [boardBack] : [];
+  return { head, tail };
+}
+
+/** 絵の置き方：頁と縦横比がほぼ同じ（差が 3% 以内）なら頁いっぱいに敷き（はみ出しは切る）、違えば縦横比を保って白地の真ん中に収める */
+export function imageFit(iw, ih, w, h) {
+  const same = Math.abs(iw / ih - w / h) / (w / h) <= 0.03;
+  if (same) return coverFit(iw, ih, w, h);
+  const s = Math.min(w / iw, h / ih);
+  return { x: (w - iw * s) / 2, y: (h - ih * s) / 2, w: iw * s, h: ih * s };
+}
+
 export function coverFit(iw, ih, w, h) {
   const s = Math.max(w / iw, h / ih);
   const dw = iw * s;
@@ -83,7 +101,7 @@ function trimOf(pageObj) {
 function imagePage(M, doc, file, w, h) {
   const img = new M.Image(fs.readFileSync(file));
   const ref = doc.addImage(img);
-  const f = coverFit(img.getWidth(), img.getHeight(), w, h);
+  const f = imageFit(img.getWidth(), img.getHeight(), w, h);
   const contents = `q 0 0 ${n(w)} ${n(h)} re W n ${n(f.w)} 0 0 ${n(f.h)} ${n(f.x)} ${n(f.y)} cm /Im0 Do Q\n`;
   const resources = doc.addObject({ XObject: { Im0: ref } });
   return { contents, resources };
@@ -95,10 +113,10 @@ function addImagePage(M, doc, file, w, h) {
 }
 
 /**
- * 読む用 PDF。入稿用の頁は仕上がりの枠で切り、前に表紙＋見返し・後ろに見返し＋裏表紙を足す（無い方は足さない）。
+ * 読む用 PDF。入稿用の頁は仕上がりの枠で切り、前にカバー（表）＋表紙・後ろに裏表紙＋カバー（裏）を足す（readingFrame）。
  * しおり（目次）とリンクは入稿用のまま残る。
  */
-export async function makeReadingPdf({ pdf, out, cover = null, back = null }) {
+export async function makeReadingPdf({ pdf, out, cover = null, board = null, boardBack = null, back = null }) {
   const M = await mupdf();
   const doc = new M.PDFDocument(fs.readFileSync(pdf));
   const count = doc.countPages();
@@ -114,10 +132,12 @@ export async function makeReadingPdf({ pdf, out, cover = null, back = null }) {
     p.put('MediaBox', arr);
     for (const k of ['CropBox', 'BleedBox', 'TrimBox', 'ArtBox']) p.delete(k);
   }
-  // 表紙の裏・裏表紙の前に見返し（白頁）を挟む。既刊の読む用 PDF と同じ形で、見開きの左右の組み合わせが入稿用とずれない
-  const blank = () => doc.addPage([0, 0, w, h], 0, doc.newDictionary(), '');
-  if (cover) { doc.insertPage(0, blank()); doc.insertPage(0, addImagePage(M, doc, cover, w, h)); }
-  if (back) { doc.insertPage(-1, blank()); doc.insertPage(-1, addImagePage(M, doc, back, w, h)); }
+  // 前：カバー（表）・表紙、後ろ：裏表紙・カバー（裏）。カバーがあって表紙・裏表紙が無い時は白頁で埋める
+  // （既刊の読む用 PDF と同じ形で、見開きの左右の組み合わせが入稿用とずれない）
+  const page = (file) => (file ? addImagePage(M, doc, file, w, h) : doc.addPage([0, 0, w, h], 0, doc.newDictionary(), ''));
+  const { head, tail } = readingFrame({ cover, board, boardBack, back });
+  for (const f of [...head].reverse()) doc.insertPage(0, page(f));
+  for (const f of tail) doc.insertPage(-1, page(f));
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, doc.saveToBuffer('garbage,compress').asUint8Array());
   return { out, pages: doc.countPages(), size: [w, h] };

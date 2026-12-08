@@ -79,6 +79,8 @@ export function readPictures(dir) {
     cover: fileOf(raw.coverImage),
     titleImage: fileOf(raw.titleImage),
     backCover: fileOf(raw.backCoverImage),
+    board: fileOf(raw.boardImage),
+    boardBack: fileOf(raw.boardBackImage),
     parts: partsOf(dir).map((p) => ({
       id: p.id,
       title: p.title,
@@ -90,7 +92,7 @@ export function readPictures(dir) {
 }
 
 /**
- * 絵を当てる・外す。kind: cover（表紙。EPUB の表紙・読む用 PDF にも）/ back（裏表紙。読む用 PDF に）/ title（書名の扉）/ part（章扉。id は部の id）。file が空なら外す
+ * 絵を当てる・外す。kind: cover（カバー表。EPUB の表紙・読む用 PDF）/ board（表紙）/ boardBack（裏表紙）/ back（カバー裏）/ title（書名の扉）/ part（章扉。id は部の id）。file が空なら外す
  * 章扉は、本の設定の部（parts）に書いてある部ならそこの cover に、無ければ partCovers に書く
  */
 export function setPicture(dir, { kind, id, file }) {
@@ -106,6 +108,8 @@ export function setPicture(dir, { kind, id, file }) {
   if (kind === 'cover') put(raw, 'coverImage');
   else if (kind === 'title') put(raw, 'titleImage');
   else if (kind === 'back') put(raw, 'backCoverImage');
+  else if (kind === 'board') put(raw, 'boardImage');
+  else if (kind === 'boardBack') put(raw, 'boardBackImage');
   else if (kind === 'part') {
     const pid = String(id ?? '');
     const cfg = (Array.isArray(raw.parts) ? raw.parts : []).find((p) => String(p.id) === pid);

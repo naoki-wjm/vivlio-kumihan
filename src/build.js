@@ -364,8 +364,16 @@ export function coverFile(book) {
 
 /** 裏表紙の絵の道筋（本の設定 backCoverImage。本のフォルダからの道筋）。無ければ null */
 export function backCoverFile(book) {
-  if (!book.backCoverImage) return null;
-  const f = path.resolve(book.configDir, book.backCoverImage);
+  return bookImageFile(book, 'backCoverImage');
+}
+
+/**
+ * 本の設定の絵の道筋（本のフォルダからの道筋。無ければ null）。
+ * coverImage＝カバー（表。電子の表紙にも）/ boardImage＝表紙 / boardBackImage＝裏表紙 / backCoverImage＝カバー（裏）
+ */
+export function bookImageFile(book, key) {
+  if (!book[key]) return null;
+  const f = path.resolve(book.configDir, book[key]);
   return fs.existsSync(f) && fs.statSync(f).isFile() ? f : null;
 }
 

@@ -1717,6 +1717,57 @@
   });
   ui.epHead.addEventListener('blur', () => saveHead(true));
 
+  // ---- 横書きの対談の本：話者の名前を新しい行の頭に入れる ----
+  const spUi = { btn: $('sp-btn'), box: $('sp-box'), list: $('sp-list'), bold: $('sp-bold') };
+  /** 今の話の書き方に合わせる：「**名前**」の行が多ければ太字の形、そうでなければ鍵括弧の形 */
+  function guessBoldStyle() {
+    const t = ui.yokoEd.value;
+    const names = (state.book.speakers ?? []).map((s) => s.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (!names.length) return true;
+    const alt = names.join('|');
+    const bold = (t.match(new RegExp(`^\\*\\*(?:${alt})(?:［[^］]*］)?\\*\\*`, 'gm')) ?? []).length;
+    const bracket = (t.match(new RegExp(`^(?:${alt})(?:［[^］]*］)?[「（『]`, 'gm')) ?? []).length;
+    return bold >= bracket;
+  }
+  function insertSpeaker(name) {
+    const ed = ui.yokoEd;
+    const t = ed.value;
+    const at = ed.selectionStart;
+    // 行の始まり（一番頭に居る時は 0。lastIndexOf に負の位置を渡すと頭の改行を拾ってしまう）
+    const ls = at > 0 ? t.lastIndexOf('\n', at - 1) + 1 : 0;
+    let le = t.indexOf('\n', at);
+    if (le < 0) le = t.length;
+    const head = spUi.bold.checked ? `**${name}**　` : `${name}「`;
+    const tail = spUi.bold.checked ? '' : '」';
+    // 今の行が空ならそこへ。字があれば、行の終わりの後ろに空行を挟んで新しい行
+    const empty = !t.slice(ls, le).trim();
+    const pos = empty ? ls : le;
+    const lead = empty ? '' : '\n\n';
+    ed.setRangeText(lead + head + tail, pos, le, 'end');
+    const caret = pos + lead.length + head.length;
+    ed.setSelectionRange(caret, caret);
+    ed.focus();
+    hideSpeakers();
+    dirty();
+  }
+  function showSpeakers() {
+    spUi.bold.checked = guessBoldStyle();
+    spUi.list.replaceChildren(...(state.book.speakers ?? []).map((s) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = s.name;
+      b.className = `sp-${s.side}`;
+      b.addEventListener('mousedown', (e) => e.preventDefault()); // 欄のカーソルを残す
+      b.addEventListener('click', () => insertSpeaker(s.name));
+      return b;
+    }));
+    spUi.box.hidden = false;
+  }
+  const hideSpeakers = () => { spUi.box.hidden = true; };
+  spUi.btn.addEventListener('mousedown', (e) => e.preventDefault());
+  spUi.btn.addEventListener('click', () => (spUi.box.hidden ? showSpeakers() : hideSpeakers()));
+  $('sp-close').addEventListener('click', hideSpeakers);
+
   // 横書きの本の欄：打つたびに保存の待ちへ（日本語の変換中は待たない）
   ui.yokoEd.addEventListener('compositionstart', () => { state.composing = true; clearTimeout(state.timer); });
   ui.yokoEd.addEventListener('compositionend', () => { state.composing = false; dirty(); });
@@ -1727,6 +1778,8 @@
     state.book = await fetch(`${BASE}/api/book`).then((r) => r.json());
     if (state.book.error) throw new Error(state.book.error);
     if (state.book.yoko) document.body.classList.add('yoko');
+    // 話者の名簿のある横書きの本だけ「話者」ボタン
+    spUi.btn.hidden = !(state.book.yoko && state.book.speakers?.length);
     // 住所 #ep=<話id>&line=<原稿の行>（見開きの「巻物で開く」から）
     const q = new URLSearchParams(location.hash.slice(1));
     const line = q.has('line') ? Number(q.get('line')) : null;

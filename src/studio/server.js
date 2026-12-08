@@ -216,6 +216,8 @@ function openBook(book, { browserLines }) {
         : ['/themes/common.css', '/themes/print.css', `${base}/gen/studio-layout.css`, ...(g.ownLines ? ['/themes/fixed-lines.css'] : [])],
       // 横書きの本（左綴じ。行数・字数は持たない。画面は数字の欄を出さない）
       yoko: !!g.yoko,
+      // 対談の話者の名前（横書きの本の巻物の「話者」ボタン）
+      speakers: g.yoko && Array.isArray(book.speakers) ? book.speakers.filter((s) => s && typeof s.name === 'string' && s.name.trim()).map((s) => ({ name: s.name.trim(), side: s.side === 'right' ? 'right' : 'left' })) : [],
       // 前付け：扉 → 扉と目次の間の頁（注意書きなど。本の設定 frontPages）→ 目次
       front: [`${base}/book/front-title.html`, ...(g.front ?? []).map((fp) => `${base}/book/${g.ownLines && fp.fixedHref ? fp.fixedHref : fp.href}`), `${base}/book/front-toc.html`],
       parts: g.parts.map((p) => ({

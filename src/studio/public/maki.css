@@ -728,3 +728,29 @@ body.yoko #scroll {
 body.yoko #ruby-btn,
 body.yoko #tcy-btn,
 body.yoko #bt-btn { display: none; }
+
+/* 横書きの対談の本：話者を選ぶ欄（挿絵の欄と同じ置き方。下の帯の上に出す） */
+#sp-box {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: calc(var(--bottom-h, 96px) + 8px);
+  max-width: 640px;
+  margin: 0 auto;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: #fff;
+  border: 1px solid #bbb;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+  writing-mode: horizontal-tb;
+}
+#sp-box[hidden] { display: none; }
+#sp-box .head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 13px; color: #555; }
+#sp-list { display: flex; flex-wrap: wrap; gap: 6px; }
+#sp-list button { padding: 6px 12px; font-size: 15px; }
+#sp-list button.sp-right { border-color: #6fa8c8; }
+#sp-box .sp-style { font-size: 12px; color: #555; }

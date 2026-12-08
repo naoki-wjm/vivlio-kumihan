@@ -72,6 +72,12 @@
   </div>
 </div>
 
+<!-- 横書きの対談の本：話者の名前を選ぶ欄（「話者」ボタンで開く） -->
+<div id="sp-box" hidden>
+  <div class="head">話者を選ぶと、新しい行の頭に名前を入れます <button id="sp-close" type="button">閉じる</button></div>
+  <div id="sp-list"></div>
+  <label class="sp-style"><input id="sp-bold" type="checkbox"> 「**名前**　セリフ」の形（外すと「名前「セリフ」」）</label>
+</div>
 <footer id="bottom">
   <span class="info">
     <span id="pos">－</span>
@@ -87,6 +93,7 @@
     <button id="tcy-btn" type="button" title="選んだ字（数字・英字など 1〜4 字）を縦中横に">縦中横</button>
     <button id="bt-btn" type="button" title="選んだ字に傍点（﹅）を付ける">傍点</button>
     <button id="dash-btn" type="button" title="カーソルの位置にダッシュ二つ（——）を入れる">——</button>
+    <button id="sp-btn" type="button" title="対談の話者の名前を、新しい行の頭に入れる（横書きの対談の本）" hidden>話者</button>
     <button id="zoom-out" type="button" title="字を小さく">小</button>
     <button id="zoom-in" type="button" title="字を大きく">大</button>
   </span>

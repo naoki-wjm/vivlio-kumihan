@@ -10,6 +10,7 @@ import { computeYokoLayout, yokoEpubCss, yokoPrintCss } from '../src/yoko/layout
 import { yokoMerge, yokoValuesOf } from '../src/yoko/settings.js';
 import { bookCssFiles, editableCssPath, writeBookCss, readBookCss } from '../src/yoko/bookcss.js';
 import { imposeSaddle } from '../src/outputs.js';
+import { coverFile } from '../src/build.js';
 
 const SP = [
   { name: 'わたし', icon: 'images/me.png', side: 'right', faces: { 笑: 'images/me-smile.png' } },
@@ -182,4 +183,17 @@ describe('本の CSS', () => {
 test('コピー本の面付け：左綴じは外側の表の右が 1 頁目', () => {
   assert.deepEqual(imposeSaddle(8, { rtl: false })[0], { front: [8, 1], back: [2, 7] });
   assert.deepEqual(imposeSaddle(8, { rtl: true })[0], { front: [1, 8], back: [7, 2] });
+});
+
+describe('電子の表紙', () => {
+  test('カバー（表）があればそれ、無ければ表紙、どちらも無ければ無し', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kh-cover-'));
+    fs.mkdirSync(path.join(dir, 'images'));
+    for (const n of ['c.png', 'b.png']) fs.writeFileSync(path.join(dir, 'images', n), 'x');
+    const book = (o) => ({ configDir: dir, ...o });
+    assert.equal(path.basename(coverFile(book({ coverImage: 'images/c.png', boardImage: 'images/b.png' }))), 'c.png');
+    assert.equal(path.basename(coverFile(book({ boardImage: 'images/b.png' }))), 'b.png');
+    assert.equal(path.basename(coverFile(book({ coverImage: 'images/none.png', boardImage: 'images/b.png' }))), 'b.png');
+    assert.equal(coverFile(book({})), null);
+  });
 });

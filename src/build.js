@@ -358,11 +358,17 @@ export function lineModeText(lineMode) {
   return lineMode.mode === 'own' ? '折り返し: 自前（行と頁を道具が決める）' : `折り返し: ブラウザ任せ（${lineMode.reason}）`;
 }
 
-/** 表紙の絵の道筋（本の設定 coverImage。本のフォルダからの道筋）。無ければ null */
+/**
+ * 電子の表紙にする絵の道筋。カバー（表）（本の設定 coverImage）、それが無ければ表紙（boardImage）。
+ * コピー本はカバーを作らないことが多いので、表紙の絵だけでも電子の表紙になるように。どちらも無ければ null
+ */
 export function coverFile(book) {
-  if (!book.coverImage) return null;
-  const f = path.resolve(book.configDir, book.coverImage);
-  return fs.existsSync(f) && fs.statSync(f).isFile() ? f : null;
+  for (const key of ['coverImage', 'boardImage']) {
+    if (!book[key]) continue;
+    const f = path.resolve(book.configDir, book[key]);
+    if (fs.existsSync(f) && fs.statSync(f).isFile()) return f;
+  }
+  return null;
 }
 
 /** 裏表紙の絵の道筋（本の設定 backCoverImage。本のフォルダからの道筋）。無ければ null */
@@ -372,7 +378,7 @@ export function backCoverFile(book) {
 
 /**
  * 本の設定の絵の道筋（本のフォルダからの道筋。無ければ null）。
- * coverImage＝カバー（表。電子の表紙にも）/ boardImage＝表紙 / boardBackImage＝裏表紙 / backCoverImage＝カバー（裏）
+ * coverImage＝カバー（表。電子の表紙にも）/ boardImage＝表紙（カバーが無ければ電子の表紙にも）/ boardBackImage＝裏表紙 / backCoverImage＝カバー（裏）
  */
 export function bookImageFile(book, key) {
   if (!book[key]) return null;

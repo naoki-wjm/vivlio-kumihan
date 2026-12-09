@@ -1051,10 +1051,8 @@
     $('to-list').href = BASE + '/maki';
     $('to-settings').href = BASE + '/settings';
     // 編の選びの先頭は、ほかの画面へ（スマホの形では帯の「一覧」「設定」が隠れるので、ここからも行けるように）。
-    // 区切りの線を挟んで、前付け（扉・目次）と各編
-    const rule = new Option('──────', '');
-    rule.disabled = true;
-    ui.part.append(new Option('話の一覧へ', 'go:list'), new Option('本の設定へ', 'go:settings'), rule, new Option('扉から通して', '-1'));
+    // 続けて前付け（扉・目次）と各編。区切りの線は Android では選べない一行（丸の印つき）になって間延びするので置かない
+    ui.part.append(new Option('話の一覧へ', 'go:list'), new Option('本の設定へ', 'go:settings'), new Option('扉から通して', '-1'));
     state.book.parts.forEach((p, i) => ui.part.append(new Option(p.title, String(i))));
     ui.part.value = '-1'; // 先頭（話の一覧へ）を出さない。編を組むと、その編に替わる
     ui.status.textContent = '頁数を数えています…';

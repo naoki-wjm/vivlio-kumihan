@@ -35,6 +35,7 @@
         // 札は題だけ（版面の数字などの設定は、ここには出さない）
         const a = document.createElement('a');
         a.dataset.slug = b.slug;
+        a.title = b.title; // 一行で切った題を、PC では指を置くと全部見せる
         a.href = hrefOf(b.slug);
         a.append(title);
         li.append(a);

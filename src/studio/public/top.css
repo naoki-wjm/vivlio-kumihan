@@ -30,49 +30,72 @@ main {
   color: #666;
   font-size: 13px;
 }
+/* 一覧：札の枠をやめ、一枚の白地を細い線で区切る。一行は指で押せる高さ（48px）、長い題は一行で切る */
 #books {
   list-style: none;
   margin: 0;
   padding: 0;
+  background: #fff;
+  border: 1px solid #ddd8cd;
+  border-radius: 8px;
+  overflow: hidden;
+}
+#books > li + li {
+  border-top: 1px solid #ece8df;
+}
+#books a, #books .broken, #books .note {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 10px;
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 8px 14px;
 }
 #books a {
-  display: block;
-  padding: 14px 16px;
-  background: #fff;
-  border: 1px solid #d8d4ca;
-  border-radius: 8px;
   color: inherit;
   text-decoration: none;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#books a::after {
+  content: "›";
+  flex: none;
+  margin-left: auto;
+  color: #c4bdad;
+  font-size: 18px;
+  line-height: 1;
 }
 #books a:hover, #books a:focus-visible {
-  border-color: #8a7f66;
+  background: #faf8f3;
   outline: none;
 }
+#books a:active {
+  background: #f1ede4;
+}
 #books .title {
-  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-family: "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Noto Serif JP", serif;
-  font-size: 19px;
+  font-size: 16px;
   line-height: 1.4;
 }
-#books .meta {
-  display: block;
-  margin-top: 4px;
+#books .broken {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+}
+#books .broken .title {
+  width: 100%;
   color: #777;
+}
+#books .meta {
+  color: #a32;
   font-size: 12px;
   line-height: 1.5;
-}
-#books .broken {
-  padding: 14px 16px;
-  background: #fff;
-  border: 1px solid #d9b3ac;
-  border-radius: 8px;
-}
-#books .broken .meta {
-  color: #a32;
 }
 #books .note {
   color: #777;

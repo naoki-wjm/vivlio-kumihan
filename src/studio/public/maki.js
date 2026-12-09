@@ -654,6 +654,7 @@
     ui.pos.textContent = '－';
     // 見開きは話の編を開くので、扉と目次の間の頁からは行かない（見開きの「扉から通して」で見る）
     ui.toSpread.hidden = !!r.front;
+    ui.toList.hidden = false;
     // 前の話・次の話（扉と目次の間の頁 → 各部の話、の並び）
     const seq = pageSequence();
     const at = seq.indexOf(state.ep.id);
@@ -694,7 +695,8 @@
 
   /** 見開きで見る：今カーソルの居る段落（無ければ画面に見えている最初の段落）の、編と頁へ */
   async function goToSpread() {
-    if (!state.ep) return;
+    // 一覧からは、話を選ばずに見開きを開く
+    if (!state.ep) { location.href = `${BASE}/`; return; }
     await saveHead(true);
     await save();
     if (state.book.yoko) {
@@ -721,7 +723,9 @@
       } catch { /* 読めなければ前の中身のまま */ }
     }
     state.ep = null;
-    ui.toSpread.hidden = true;
+    // 一覧の間は「一覧」の代わりに「見開き」（話を選ばずに見開きを開く）
+    ui.toSpread.hidden = false;
+    ui.toList.hidden = true;
     ui.epNav.hidden = true;
     hideRuby();
     hideFig();

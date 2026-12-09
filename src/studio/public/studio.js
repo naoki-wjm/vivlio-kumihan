@@ -89,7 +89,7 @@
       document.documentElement.style.setProperty('--spread-h', `${Math.round(((w - 24) / (pw * 2)) * ph + 16)}px`);
     }
   }
-  const editing = () => document.activeElement === ui.editor;
+  const editing = () => document.activeElement === ui.editor || document.activeElement?.id === 'inline-editor';
   let resizeTimer = null;
   let lastSize = { w: innerWidth, h: innerHeight };
   window.addEventListener('resize', () => {
@@ -102,6 +102,7 @@
       applyLayout();
       VIEW_OPTS.zoom = fitZoom();
       viewer.setOptions({ zoom: VIEW_OPTS.zoom });
+      setTimeout(() => { if (isInlineOn()) placeInline(); }, 300);
     }, 200);
   });
   const viewer = new V.CoreViewer(
@@ -112,6 +113,7 @@
   viewer.addListener('nav', (p) => {
     if (typeof p.epage === 'number') state.epage = p.epage;
     showPageInfo();
+    if (isInlineOn()) requestAnimationFrame(placeInline);
   });
   viewer.addListener('error', (p) => console.warn('vivliostyle', p?.content));
 
@@ -504,6 +506,8 @@
     if (keep && state.sel && state.stats.para) goToIndex(state.stats.para.firstIdx);
     else goToIndex(keep ? prevEpage : 0);
     showNumbers();
+    // 紙面に直に打っている段落は、組み直した紙面の同じ段落の上へ置き直す（頁をまたいだら隠れて右の欄で続ける）
+    if (isInlineOn()) requestAnimationFrame(placeInline);
     return true;
   }
 
@@ -633,6 +637,12 @@
 
   // ---- 段落を開く・保存する ----
   async function openPara(el) {
+    // 打ちかけ（保存待ち）のまま別の段落へ移ると、打った分が前の段落に保存されずに消える。先に保存する
+    if (state.sel && !state.sel.ref && ui.editor.value !== state.sel.saved) {
+      clearTimeout(state.timer);
+      await save();
+    }
+    closeInline();
     const { ep, line } = srcKey(el);
     // 横書きの本の塊（Markdown の段落・表・コードなど）は原稿の数行にまたがる。終わりの行は data-kh-src-end
     const endAttr = Number(el.getAttribute('data-kh-src-end'));
@@ -660,9 +670,93 @@
       document.body.classList.remove('panel-left', 'panel-right');
       document.body.classList.add('panel-open', left ? 'panel-right' : 'panel-left');
     }
+    // 横書きの本のふつうの段落は、紙面のその場所に打つ欄を重ねる（PC の形の時だけ）
+    if (inlineOk(el)) return openInline();
     // スマホではキーボードを勝手に出さない（打つ時は欄を押す）
     if (state.mode === 'wide') ui.editor.focus();
   }
+
+  // ---- 紙面に直に打つ（横書きの本） ----
+  // 段落の上に、同じ幅・同じ書体・同じ字の大きさの打つ欄を重ねる。折り返しはどちらもブラウザ任せなので、ほぼ同じ所で折れる。
+  // 中身は原稿の字のまま（**太字** やルビの記号も見える）。右の欄と中身を揃え、保存と組み直しは右の欄と同じ道を通る。
+  const inline = document.createElement('textarea');
+  inline.id = 'inline-editor';
+  inline.spellcheck = false;
+  inline.hidden = true;
+  document.body.append(inline);
+  // 紙面から写す字の決まり（拡大縮小は欄ごと transform で合わせるので、ここは縮める前の値）
+  const INLINE_PROPS = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontFeatureSettings', 'fontKerning', 'lineHeight', 'letterSpacing',
+    'wordSpacing', 'textIndent', 'textAlign', 'textAlignLast', 'textJustify', 'lineBreak', 'wordBreak', 'overflowWrap', 'hangingPunctuation', 'textSpacingTrim', 'textAutospace', 'color'];
+
+  const isInlineOn = () => !inline.hidden;
+  /** 紙面に直に打てる段落か：横書きの本・PC の形・地の文か吹き出しの中の p（名前だけの札は除く）・頁をまたいでいない */
+  function inlineOk(el) {
+    if (!state.book?.yoko || state.mode !== 'wide') return false;
+    if (el.tagName !== 'P' || el.classList.contains('kh-speaker-label')) return false;
+    if (el.closest('li, blockquote, aside, figure, table, pre')) return false;
+    return $('viewer').querySelectorAll(`p[data-kh-src="${CSS.escape(el.getAttribute('data-kh-src'))}"]`).length === 1;
+  }
+  /** 今選んでいる段落の、紙面の要素（組み直した後は新しい物） */
+  function selectedPara() {
+    if (!state.sel || state.sel.ref) return null;
+    const all = $('viewer').querySelectorAll(`p[data-kh-src="${CSS.escape(`${state.sel.ep}:${state.sel.start}`)}"]`);
+    return all.length === 1 ? all[0] : null;
+  }
+  function openInline() {
+    inline.value = ui.editor.value;
+    inline.hidden = false;
+    placeInline();
+    if (inline.hidden) return; // 置けなかった（右の欄で打つ）
+    inline.focus();
+  }
+  function closeInline() {
+    if (!isInlineOn()) return;
+    inline.hidden = true;
+    inline.blur();
+  }
+  /** 欄を段落の上へ置き直す。段落が今の見開きに無い・頁をまたいだ時は隠す（右の欄で打てる） */
+  function placeInline() {
+    const el = selectedPara();
+    const rect = el?.getBoundingClientRect();
+    if (!el || !rect.width || !rect.height || el.offsetWidth === 0) {
+      inline.style.visibility = 'hidden';
+      return;
+    }
+    inline.style.visibility = '';
+    const cs = getComputedStyle(el);
+    for (const k of INLINE_PROPS) inline.style[k] = cs[k];
+    const scale = rect.width / el.offsetWidth;
+    inline.style.width = `${el.offsetWidth}px`;
+    inline.style.left = `${rect.left + window.scrollX}px`;
+    inline.style.top = `${rect.top + window.scrollY}px`;
+    inline.style.transform = `scale(${scale})`;
+    inline.dataset.minH = String(el.offsetHeight);
+    growInline();
+  }
+  /** 打った分だけ欄を伸ばす（縮むのは元の段落の高さまで） */
+  function growInline() {
+    inline.style.height = 'auto';
+    inline.style.height = `${Math.max(Number(inline.dataset.minH) || 0, inline.scrollHeight)}px`;
+  }
+  inline.addEventListener('compositionstart', () => { state.composing = true; clearTimeout(state.timer); });
+  inline.addEventListener('compositionend', () => { state.composing = false; ui.editor.value = inline.value; schedule(); });
+  inline.addEventListener('input', (e) => {
+    growInline();
+    ui.editor.value = inline.value;
+    if (!e.isComposing && !state.composing) schedule();
+  });
+  inline.addEventListener('keydown', (e) => {
+    // Esc で紙面の欄を畳む（右の欄はそのまま。打った分は保存する）
+    if (e.key === 'Escape' && !e.isComposing) {
+      e.preventDefault();
+      closeInline();
+      if (state.sel && ui.editor.value !== state.sel.saved) { clearTimeout(state.timer); save(); }
+    }
+  });
+  ui.editor.addEventListener('input', () => { if (isInlineOn()) { inline.value = ui.editor.value; growInline(); } });
+  // 紙面の側が動いたら（中の巻き取りも）付いて行く
+  $('viewer').addEventListener('scroll', () => { if (isInlineOn()) placeInline(); }, true);
+  window.addEventListener('scroll', () => { if (isInlineOn()) placeInline(); });
 
   /** 今の題（書名・部の名前・話の題）と、直す前の元の題 */
   function titleOf(kind, id) {
@@ -789,6 +883,7 @@
   ui.revert.addEventListener('click', () => {
     if (!state.sel) return;
     ui.editor.value = state.sel.opened;
+    if (isInlineOn()) { inline.value = ui.editor.value; growInline(); }
     clearTimeout(state.timer);
     save();
   });
@@ -824,7 +919,7 @@
   ui.prev.addEventListener('click', () => viewer.navigateToPage('previous'));
   ui.next.addEventListener('click', () => viewer.navigateToPage('next'));
   document.addEventListener('keydown', (e) => {
-    if (e.target === ui.editor || e.target === ui.delay) return;
+    if (e.target === ui.editor || e.target === ui.delay || e.target === inline) return;
     // 右綴じ: ← で次の見開き、→ で前
     if (e.key === 'ArrowLeft') viewer.navigateToPage('left');
     if (e.key === 'ArrowRight') viewer.navigateToPage('right');
@@ -832,6 +927,7 @@
   ui.part.addEventListener('change', async () => {
     // 起動の途中（各編の頁数を数えている間）は開始頁が決まっていないので、選んだ編を覚えておき、起動の最後に開く
     if (!state.counted) { state.bootPick = Number(ui.part.value); return; }
+    closeInline();
     state.sel = null; state.baseline = null;
     ui.editor.value = ''; ui.editor.disabled = true; ui.revert.disabled = true; ui.toMaki.hidden = true; $('ep-name').hidden = true;
     document.body.classList.remove('panel-open');

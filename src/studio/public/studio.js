@@ -827,7 +827,8 @@
     if (!res.ok) throw new Error(j.error ?? res.statusText);
     const t = titleOf(s.kind, s.id);
     t.title = j.title;
-    if (s.kind === 'part') ui.part.options[state.book.parts.indexOf(t)].textContent = j.title;
+    // 選びの先頭は「扉から通して」なので、並びの番号ではなく値で探す
+    if (s.kind === 'part') { const o = ui.part.querySelector(`option[value="${state.book.parts.indexOf(t)}"]`); if (o) o.textContent = j.title; }
     if (s.kind === 'book') showBookTitle();
     // 空にして元へ戻した時は、欄にも元の題を出す（打っている最中でなければ）
     if (j.title !== text.replace(/[\r\n]+/g, '').trim() && ui.editor.value === text) { ui.editor.value = j.title; text = j.title; }
@@ -925,6 +926,14 @@
     if (e.key === 'ArrowRight') viewer.navigateToPage('right');
   });
   ui.part.addEventListener('change', async () => {
+    // 選びの終わりの「話の一覧」「本の設定」：選びは今の編に戻し、打ちかけを保存してから移る
+    const go = ui.part.value.match(/^go:(.+)$/);
+    if (go) {
+      ui.part.value = String(state.partIndex);
+      if (state.sel && ui.editor.value !== state.sel.saved) { clearTimeout(state.timer); await save(); }
+      location.href = go[1] === 'settings' ? `${BASE}/settings` : `${BASE}/maki`;
+      return;
+    }
     // 起動の途中（各編の頁数を数えている間）は開始頁が決まっていないので、選んだ編を覚えておき、起動の最後に開く
     if (!state.counted) { state.bootPick = Number(ui.part.value); return; }
     closeInline();
@@ -1041,9 +1050,13 @@
     $('part-name').hidden = !state.book.parts.some((p) => p.canRename);
     $('to-list').href = BASE + '/maki';
     $('to-settings').href = BASE + '/settings';
-    // 編の選びの先頭は前付け（扉・目次）
-    ui.part.append(new Option('扉から通して', '-1'));
+    // 編の選びの先頭は、ほかの画面へ（スマホの形では帯の「一覧」「設定」が隠れるので、ここからも行けるように）。
+    // 区切りの線を挟んで、前付け（扉・目次）と各編
+    const rule = new Option('──────', '');
+    rule.disabled = true;
+    ui.part.append(new Option('話の一覧へ', 'go:list'), new Option('本の設定へ', 'go:settings'), rule, new Option('扉から通して', '-1'));
     state.book.parts.forEach((p, i) => ui.part.append(new Option(p.title, String(i))));
+    ui.part.value = '-1'; // 先頭（話の一覧へ）を出さない。編を組むと、その編に替わる
     ui.status.textContent = '頁数を数えています…';
     const firstShown = { at: null };
     await exclusive(async () => {

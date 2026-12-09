@@ -13,6 +13,8 @@
     "inspect": "node src/cli.js --inspect",
     "studio": "node src/cli.js --studio",
     "browser": "browsers install chrome@158.0.8127.88 --path .browsers",
+    "epubcheck:get": "node scripts/epubcheck.mjs --get",
+    "epubcheck": "node scripts/epubcheck.mjs",
     "test": "node --test test/*.test.js",
     "test:local": "node test-local/reference.mjs"
   },

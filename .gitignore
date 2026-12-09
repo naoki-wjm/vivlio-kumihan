@@ -16,5 +16,7 @@ node_modules/
 .vivliostyle/
 # 組版用のブラウザ（npm run browser で取る。ユーザーのキャッシュを汚さないため）
 .browsers/
+# EPUB の検品（npm run epubcheck:get で取る）
+.tools/
 # 手元の本棚との答え合わせ（books-local/ を読む。リポに入れない）
 test-local/

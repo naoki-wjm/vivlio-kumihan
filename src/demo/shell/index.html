@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ビブリオ組版の見本</title>
+<meta name="claude:search" content="縦書きと横書きの本を組んで眺め、紙面から原稿を直せる組版の道具の見本。本の一覧から一冊を選ぶと、広い画面では見開き、スマホでは巻物の形の縦書きの紙面が開き、段落を押して原稿を直すとその場で組み直します。直した所はトップに戻ると元に戻ります。">
+<style>
+  /*
+    VOICE  道具の見本。道具の画面が主役で、殻は帯一本だけ
+    IDEA   本の扉の前の、遊び紙
+    PICTURE 道具そのもの（中の窓）
+    COLOUR 道具の差し色の青灰 #5b8a9c と、紙の白
+    TYPE   道具と同じゴシック。帯は 13px
+  */
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; font: 13px/1.4 "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif; color: #2a2a2a; background: #fff; }
+  #band { flex: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 5px 10px; background: #5b8a9c; color: #fff; }
+  #band b { font-weight: 600; letter-spacing: 0.04em; }
+  #band .note { opacity: 0.92; }
+  #band a.src { color: #fff; text-underline-offset: 2px; }
+  #band a.src:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  #band button { margin-left: auto; font: inherit; color: #2a2a2a; background: #fff; border: 0; border-radius: 4px; padding: 4px 10px; min-height: 30px; cursor: pointer; }
+  #band button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  #msg { flex: none; padding: 6px 10px; background: #fdf6e7; color: #5a4a1a; display: none; }
+  #msg.on { display: block; }
+  #stage { position: relative; flex: 1; min-height: 0; }
+  #stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  #wait { position: absolute; inset: 0; display: grid; place-content: center; gap: 10px; text-align: center; color: #555; }
+  #wait .bar { width: min(320px, 70vw); height: 6px; background: #e6edf0; border-radius: 3px; overflow: hidden; }
+  #wait .bar i { display: block; height: 100%; width: 0; background: #5b8a9c; transition: width 0.2s; }
+  @media (prefers-reduced-motion: reduce) { #wait .bar i { transition: none; } }
+  @media (max-width: 600px) { #band .note { display: none; } }
+</style>
+</head>
+<body>
+<div id="band">
+  <b>ビブリオ組版の見本</b>
+  <span class="note">三冊の頭の数話だけ入っています。直した所はトップに戻ると元に戻ります。PDF・EPUB は書き出しません。</span>
+  <a class="src" href="https://github.com/naoki-wjm/vivlio-kumihan" title="この見本のソース。道具は AGPL-3.0-or-later、組版は Vivliostyle.js（AGPL-3.0）">ソース（AGPL）</a>
+  <button id="home" type="button" title="本の一覧へ戻り、直した所を元に戻す">トップ（元に戻す）</button>
+</div>
+<div id="msg"></div>
+<div id="stage">
+  <div id="wait"><div id="wait-text">本棚を読み込んでいます…</div><div class="bar"><i id="wait-bar"></i></div></div>
+</div>
+<script src="kh-server.js"></script>
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const PAGES = [
+    [/^\/(index\.html)?$/, 'top.html'],
+    [/^\/b\/[^/]+\/maki\/?$/, 'maki.html'],
+    [/^\/b\/[^/]+\/settings\/?$/, 'settings.html'],
+    [/^\/b\/[^/]+\/$/, 'spread.html'],
+  ];
+  let srv = null;
+  let frame = null;
+  let msgTimer = 0;
+  function say(text) {
+    const m = $('msg');
+    m.textContent = text;
+    m.classList.add('on');
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(() => m.classList.remove('on'), 6000);
+  }
+  // 中の窓（kh-shim.js）が頼る口
+  const host = {
+    path: '/',
+    search: '',
+    handle: (r) => srv.handle(r),
+    go,
+  };
+  window.__khHost = host;
+  function go(href) {
+    const u = new URL(href, location.origin);
+    let path = u.pathname;
+    if (/^\/b\/[^/]+$/.test(path)) path += '/';
+    const hit = PAGES.find(([re]) => re.test(path));
+    if (!hit) {
+      say(/\/out\//.test(path) ? '見本では PDF・EPUB は書き出しません。' : `見本ではこの頁は開けません（${path}）。`);
+      return;
+    }
+    if (hit[1] === 'top.html' && srv) srv.reset();
+    host.path = path;
+    host.search = u.search;
+    const f = document.createElement('iframe');
+    f.title = 'ビブリオ組版';
+    f.src = hit[1] + u.hash;
+    if (frame) frame.replaceWith(f);
+    else $('stage').append(f);
+    frame = f;
+  }
+  $('home').addEventListener('click', () => go('/'));
+
+  async function readShelf() {
+    const res = await fetch('shelf.json');
+    if (!res.ok) throw new Error(`本棚が読めません（${res.status}）`);
+    const total = Number(res.headers.get('Content-Length')) || 0;
+    const reader = res.body.getReader();
+    const parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      $('wait-text').textContent = `本棚を読み込んでいます… ${(got / 1048576).toFixed(1)} MB${total ? ` ／ ${(total / 1048576).toFixed(1)} MB` : ''}`;
+      if (total) $('wait-bar').style.width = `${Math.min(100, (got / total) * 100)}%`;
+    }
+    const all = new Uint8Array(got);
+    let at = 0;
+    for (const p of parts) { all.set(p, at); at += p.length; }
+    return JSON.parse(new TextDecoder().decode(all));
+  }
+
+  (async () => {
+    try {
+      if (!window.KhDemoServer) throw new Error('鯖の部品（kh-server.js）が読めません');
+      const vfs = await readShelf();
+      $('wait-text').textContent = '鯖を立てています…';
+      srv = await window.KhDemoServer.create(vfs);
+      $('wait').remove();
+      go('/');
+    } catch (e) {
+      $('wait-text').textContent = `見本を始められませんでした：${e.message}`;
+    }
+  })();
+}
+</script>
+</body>
+</html>

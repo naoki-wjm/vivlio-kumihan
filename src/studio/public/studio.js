@@ -89,7 +89,7 @@
       document.documentElement.style.setProperty('--spread-h', `${Math.round(((w - 24) / (pw * 2)) * ph + 16)}px`);
     }
   }
-  const editing = () => document.activeElement === ui.editor || document.activeElement?.id === 'inline-editor';
+  const editing = () => document.activeElement === ui.editor || document.activeElement?.classList.contains('inline-editor');
   let resizeTimer = null;
   let lastSize = { w: innerWidth, h: innerHeight };
   window.addEventListener('resize', () => {
@@ -506,7 +506,7 @@
     if (keep && state.sel && state.stats.para) goToIndex(state.stats.para.firstIdx);
     else goToIndex(keep ? prevEpage : 0);
     showNumbers();
-    // 紙面に直に打っている段落は、組み直した紙面の同じ段落の上へ置き直す（頁をまたいだら隠れて右の欄で続ける）
+    // 紙面に直に打っている段落は、組み直した紙面の同じ段落の上へ置き直す（今の見開きから外れたら隠れて右の欄で続ける）
     if (isInlineOn()) requestAnimationFrame(placeInline);
     return true;
   }
@@ -671,7 +671,7 @@
       document.body.classList.add('panel-open', left ? 'panel-right' : 'panel-left');
     }
     // 横書きの本のふつうの段落は、紙面のその場所に打つ欄を重ねる（PC の形の時だけ）
-    if (inlineOk(el)) return openInline();
+    if (inlineOk(el)) return openInline(el);
     // スマホではキーボードを勝手に出さない（打つ時は欄を押す）
     if (state.mode === 'wide') ui.editor.focus();
   }
@@ -679,81 +679,229 @@
   // ---- 紙面に直に打つ（横書きの本） ----
   // 段落の上に、同じ幅・同じ書体・同じ字の大きさの打つ欄を重ねる。折り返しはどちらもブラウザ任せなので、ほぼ同じ所で折れる。
   // 中身は原稿の字のまま（**太字** やルビの記号も見える）。右の欄と中身を揃え、保存と組み直しは右の欄と同じ道を通る。
-  const inline = document.createElement('textarea');
-  inline.id = 'inline-editor';
-  inline.spellcheck = false;
-  inline.hidden = true;
-  document.body.append(inline);
-  // 紙面から写す字の決まり（拡大縮小は欄ごと transform で合わせるので、ここは縮める前の値）
+  // 頁をまたいだ段落は、割れた所それぞれに「窓」を重ねる。どの窓にも同じ全文の欄を入れ、二つ目からは前の窓の行数ぶん
+  // 欄を上へずらして、続きの行が窓の頭に来るようにする（幅も字の決まりも同じなので、紙面と同じ所で折れる）。
+  // 打つ所は、カーソルの居る行を見せている窓の欄へ持ち替える。見開きをまたいだ段落は右の欄で打つ。
+  /** @type {{ wrap: HTMLDivElement, ta: HTMLTextAreaElement }[]} */
+  const boxes = [];
+  /** 窓ごとの、全文の中の始まりの行と見せる行数（最後の窓は打った分だけ伸びる） */
+  let boxLines = [];
+  let lineH = 0;
+  // 紙面から写す字の決まり（拡大縮小は窓ごと transform で合わせるので、ここは縮める前の値）
   const INLINE_PROPS = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontFeatureSettings', 'fontKerning', 'lineHeight', 'letterSpacing',
     'wordSpacing', 'textIndent', 'textAlign', 'textAlignLast', 'textJustify', 'lineBreak', 'wordBreak', 'overflowWrap', 'hangingPunctuation', 'textSpacingTrim', 'textAutospace', 'color'];
+  // カーソルが何行目かを測る写し（欄と同じ字の決まり・同じ幅で、見えない所に置く）
+  const mirror = document.createElement('div');
+  mirror.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden;white-space:pre-wrap;box-sizing:content-box;padding:0;border:0;margin:0';
+  document.body.append(mirror);
 
-  const isInlineOn = () => !inline.hidden;
-  /** 紙面に直に打てる段落か：横書きの本・PC の形・地の文か吹き出しの中の p（名前だけの札は除く）・頁をまたいでいない */
+  function makeBox() {
+    const wrap = document.createElement('div');
+    wrap.className = 'inline-box';
+    const ta = document.createElement('textarea');
+    ta.className = 'inline-editor';
+    ta.spellcheck = false;
+    ta.rows = 1;
+    wrap.append(ta);
+    document.body.append(wrap);
+    ta.addEventListener('compositionstart', () => { state.composing = true; clearTimeout(state.timer); });
+    ta.addEventListener('compositionend', () => { state.composing = false; syncFrom(ta); schedule(); routeCaret(); });
+    ta.addEventListener('input', (e) => {
+      syncFrom(ta);
+      if (!e.isComposing && !state.composing) { schedule(); routeCaret(); }
+    });
+    ta.addEventListener('keydown', (e) => {
+      // Esc で紙面の欄を畳む（右の欄はそのまま。打った分は保存する）
+      if (e.key === 'Escape' && !e.isComposing) {
+        e.preventDefault();
+        closeInline();
+        if (state.sel && ui.editor.value !== state.sel.saved) { clearTimeout(state.timer); save(); }
+      }
+    });
+    // 矢印・クリックでカーソルが窓の外の行へ出たら、その行を見せている窓へ移る
+    ta.addEventListener('keyup', () => routeCaret());
+    ta.addEventListener('mouseup', () => routeCaret());
+    // カーソルを見せようとして窓の中身が巻かれたら戻す（変換中は打っている所を見せたままにする）
+    wrap.addEventListener('scroll', () => { if (!state.composing) pinScroll(); });
+    ta.addEventListener('scroll', () => { if (!state.composing) pinScroll(); });
+    return { wrap, ta };
+  }
+  document.addEventListener('selectionchange', () => { if (activeBox()) routeCaret(); });
+
+  const activeBox = () => boxes.find((b) => b.ta === document.activeElement) ?? null;
+  const isInlineOn = () => boxes.some((b) => !b.wrap.hidden);
+  /** 一つの欄で打った字を、ほかの窓の欄と右の欄へ写す */
+  function syncFrom(ta) {
+    for (const b of boxes) if (b.ta !== ta) b.ta.value = ta.value;
+    ui.editor.value = ta.value;
+    growInline();
+  }
+  const fragmentsOf = (key) => [...$('viewer').querySelectorAll(`p[data-kh-src="${CSS.escape(key)}"]`)];
+  const visible = (p) => { const r = p.getBoundingClientRect(); return r.width > 0 && r.height > 0 && p.offsetWidth > 0; };
+  /** 紙面に直に打てる段落か：横書きの本・PC の形・地の文か吹き出しの中の p（名前だけの札は除く）・今の見開きに見えている */
   function inlineOk(el) {
     if (!state.book?.yoko || state.mode !== 'wide') return false;
     if (el.tagName !== 'P' || el.classList.contains('kh-speaker-label')) return false;
     if (el.closest('li, blockquote, aside, figure, table, pre')) return false;
-    return $('viewer').querySelectorAll(`p[data-kh-src="${CSS.escape(el.getAttribute('data-kh-src'))}"]`).length === 1;
+    return fragmentsOf(el.getAttribute('data-kh-src')).some(visible);
   }
-  /** 今選んでいる段落の、紙面の要素（組み直した後は新しい物） */
-  function selectedPara() {
-    if (!state.sel || state.sel.ref) return null;
-    const all = $('viewer').querySelectorAll(`p[data-kh-src="${CSS.escape(`${state.sel.ep}:${state.sel.start}`)}"]`);
-    return all.length === 1 ? all[0] : null;
+  /** 今選んでいる段落の、紙面の要素（頁をまたいでいれば割れた所みな。組み直した後は新しい物） */
+  function selectedFrags() {
+    if (!state.sel || state.sel.ref) return [];
+    return fragmentsOf(`${state.sel.ep}:${state.sel.start}`);
   }
-  function openInline() {
-    inline.value = ui.editor.value;
-    inline.hidden = false;
+  /** 全文の pos 文字目（の後ろの字）が何行目か。pos が行の折れ目なら次の行の頭として数える（欄のカーソルと同じ） */
+  function caretLine(value, pos) {
+    if (!lineH || !boxes.length) return 0;
+    const ta = boxes[0].ta;
+    for (const k of INLINE_PROPS) mirror.style[k] = ta.style[k];
+    mirror.style.width = ta.style.width;
+    mirror.textContent = value.slice(0, pos);
+    const mark = document.createElement('span');
+    const ch = value[pos];
+    const atChar = ch !== undefined && ch !== '\n';
+    mark.textContent = atChar ? ch : '​';
+    mirror.append(mark, document.createTextNode(value.slice(atChar ? pos + 1 : pos)));
+    return Math.floor((mark.offsetTop + 0.5) / lineH);
+  }
+  /** line 行目の頭の字の位置 */
+  function indexAtLine(line) {
+    const v = boxes[0]?.ta.value ?? '';
+    let lo = 0;
+    let hi = v.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (caretLine(v, mid) >= line) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo;
+  }
+  /** 窓の中身を決まった位置へ戻す */
+  function pinScroll() {
+    for (const { wrap, ta } of boxes) {
+      if (wrap.scrollTop) wrap.scrollTop = 0;
+      if (wrap.scrollLeft) wrap.scrollLeft = 0;
+      if (ta.scrollTop) ta.scrollTop = 0;
+    }
+  }
+  /** カーソルの居る行を見せている窓の欄へ、打つ所を持ち替える */
+  function routeCaret() {
+    const b = activeBox();
+    if (!b || state.composing) return;
+    if (boxes.length > 1) {
+      const ta = b.ta;
+      const line = caretLine(ta.value, ta.selectionDirection === 'backward' ? ta.selectionStart : ta.selectionEnd);
+      let owner = boxes.length - 1;
+      for (let i = 0; i < boxes.length - 1; i++) {
+        if (line < boxLines[i].start + boxLines[i].lines) { owner = i; break; }
+      }
+      const to = boxes[owner];
+      if (to !== b) {
+        to.ta.setSelectionRange(ta.selectionStart, ta.selectionEnd, ta.selectionDirection);
+        to.ta.focus({ preventScroll: true });
+      }
+    }
+    pinScroll();
+  }
+  /** 押した所（割れた所の一つ）の窓で打ち始める。一つだけの段落と、割れた最後の所は終わりに、ほかはその所の頭にカーソル */
+  function openInline(el) {
+    for (const b of boxes) b.ta.value = ui.editor.value;
     placeInline();
-    if (inline.hidden) return; // 置けなかった（右の欄で打つ）
-    inline.focus();
+    // 見開きをまたいで窓が一つの時は、どの所を押してもその窓
+    const i = boxes.length === 1 ? 0 : Math.max(0, selectedFrags().indexOf(el));
+    const b = boxes[i];
+    if (!b || b.wrap.hidden || b.wrap.style.visibility === 'hidden') return; // 置けなかった（右の欄で打つ）
+    const pos = i === boxes.length - 1 ? b.ta.value.length : indexAtLine(boxLines[i].start);
+    b.ta.focus({ preventScroll: true });
+    b.ta.setSelectionRange(pos, pos);
+    pinScroll();
   }
   function closeInline() {
     if (!isInlineOn()) return;
-    inline.hidden = true;
-    inline.blur();
+    activeBox()?.ta.blur();
+    for (const b of boxes) b.wrap.hidden = true;
   }
-  /** 欄を段落の上へ置き直す。段落が今の見開きに無い・頁をまたいだ時は隠す（右の欄で打てる） */
+  /**
+   * 窓を段落の上へ置き直す。割れた所がみな今の見開きにあれば、それぞれの上に窓を重ねる。
+   * 見開きをまたいで一部しか見えていなければ、見えている最初の所の上に窓を一つ置き、全文を入れて下へ伸ばす。
+   * 段落が今の見開きに無い時は隠す（右の欄で打てる）
+   */
   function placeInline() {
-    const el = selectedPara();
-    const rect = el?.getBoundingClientRect();
-    if (!el || !rect.width || !rect.height || el.offsetWidth === 0) {
-      inline.style.visibility = 'hidden';
+    const all = selectedFrags();
+    const seen = all.filter(visible);
+    if (!seen.length) {
+      for (const b of boxes) b.wrap.style.visibility = 'hidden';
       return;
     }
-    inline.style.visibility = '';
-    const cs = getComputedStyle(el);
-    for (const k of INLINE_PROPS) inline.style[k] = cs[k];
-    const scale = rect.width / el.offsetWidth;
-    inline.style.width = `${el.offsetWidth}px`;
-    inline.style.left = `${rect.left + window.scrollX}px`;
-    inline.style.top = `${rect.top + window.scrollY}px`;
-    inline.style.transform = `scale(${scale})`;
-    inline.dataset.minH = String(el.offsetHeight);
-    growInline();
-  }
-  /** 打った分だけ欄を伸ばす（縮むのは元の段落の高さまで） */
-  function growInline() {
-    inline.style.height = 'auto';
-    inline.style.height = `${Math.max(Number(inline.dataset.minH) || 0, inline.scrollHeight)}px`;
-  }
-  inline.addEventListener('compositionstart', () => { state.composing = true; clearTimeout(state.timer); });
-  inline.addEventListener('compositionend', () => { state.composing = false; ui.editor.value = inline.value; schedule(); });
-  inline.addEventListener('input', (e) => {
-    growInline();
-    ui.editor.value = inline.value;
-    if (!e.isComposing && !state.composing) schedule();
-  });
-  inline.addEventListener('keydown', (e) => {
-    // Esc で紙面の欄を畳む（右の欄はそのまま。打った分は保存する）
-    if (e.key === 'Escape' && !e.isComposing) {
-      e.preventDefault();
-      closeInline();
-      if (state.sel && ui.editor.value !== state.sel.saved) { clearTimeout(state.timer); save(); }
+    const frags = seen.length === all.length ? all : [seen[0]];
+    // 組み直して割れ方が変わったら、窓の数を合わせる（打っていた所は持ち越す）
+    const act = activeBox();
+    const sel = act ? [act.ta.selectionStart, act.ta.selectionEnd, act.ta.selectionDirection] : null;
+    while (boxes.length < frags.length) {
+      const b = makeBox();
+      b.ta.value = ui.editor.value;
+      boxes.push(b);
     }
+    while (boxes.length > frags.length) boxes.pop().wrap.remove();
+    // 字の決まりは段落の最初の所から（見開きをまたいで見えていなくても読める）
+    const cs = getComputedStyle(all[0]);
+    // 頁の終わりで割れた所は、最後の行も両端揃えにされている。段落の最後の行の揃え方は、割れた最後の所から取る
+    const alignLast = getComputedStyle(all[all.length - 1]).textAlignLast;
+    lineH = parseFloat(cs.lineHeight) || 0;
+    let start = 0;
+    boxLines = frags.map((p) => {
+      const lines = lineH ? Math.max(1, Math.round(p.offsetHeight / lineH)) : 1;
+      const r = { start, lines };
+      start += lines;
+      return r;
+    });
+    frags.forEach((p, i) => {
+      const { wrap, ta } = boxes[i];
+      const rect = p.getBoundingClientRect();
+      // 字の決まりは最初の所から（続きの所は字下げが消えているが、欄は全文の頭から持つので）
+      for (const k of INLINE_PROPS) ta.style[k] = cs[k];
+      ta.style.textAlignLast = alignLast;
+      ta.style.width = `${p.offsetWidth}px`;
+      wrap.hidden = false;
+      wrap.style.visibility = '';
+      wrap.style.width = `${p.offsetWidth}px`;
+      wrap.style.left = `${rect.left + window.scrollX}px`;
+      wrap.style.top = `${rect.top + window.scrollY}px`;
+      wrap.style.transform = `scale(${rect.width / p.offsetWidth})`;
+      wrap.dataset.minH = String(p.offsetHeight);
+    });
+    growInline();
+    if (sel) {
+      if (!activeBox()) {
+        const b = boxes[0];
+        b.ta.setSelectionRange(...sel);
+        b.ta.focus({ preventScroll: true });
+      }
+      routeCaret();
+    }
+  }
+  /** 打った分だけ最後の窓を伸ばす（縮むのは元の段落の高さまで）。ほかの窓は割れた所の高さのまま */
+  function growInline() {
+    if (!boxes.length) return;
+    // auto だと textarea の既定（二行ぶん）が下限になり、一行の段落でも二行の高さに重なる。0 にしてから中身の高さを測る
+    const ta0 = boxes[0].ta;
+    ta0.style.height = '0px';
+    const content = ta0.scrollHeight;
+    boxes.forEach(({ wrap, ta }, i) => {
+      const off = (boxLines[i]?.start ?? 0) * lineH;
+      const minH = Number(wrap.dataset.minH) || 0;
+      const h = i === boxes.length - 1 ? Math.max(minH, content - off) : minH;
+      wrap.style.height = `${h}px`;
+      ta.style.top = `${-off}px`;
+      ta.style.height = `${Math.max(content, off + h)}px`;
+    });
+    pinScroll();
+  }
+  ui.editor.addEventListener('input', () => {
+    if (!isInlineOn()) return;
+    for (const b of boxes) b.ta.value = ui.editor.value;
+    growInline();
   });
-  ui.editor.addEventListener('input', () => { if (isInlineOn()) { inline.value = ui.editor.value; growInline(); } });
   // 紙面の側が動いたら（中の巻き取りも）付いて行く
   $('viewer').addEventListener('scroll', () => { if (isInlineOn()) placeInline(); }, true);
   window.addEventListener('scroll', () => { if (isInlineOn()) placeInline(); });
@@ -884,7 +1032,7 @@
   ui.revert.addEventListener('click', () => {
     if (!state.sel) return;
     ui.editor.value = state.sel.opened;
-    if (isInlineOn()) { inline.value = ui.editor.value; growInline(); }
+    if (isInlineOn()) { for (const b of boxes) b.ta.value = ui.editor.value; growInline(); }
     clearTimeout(state.timer);
     save();
   });
@@ -920,7 +1068,7 @@
   ui.prev.addEventListener('click', () => viewer.navigateToPage('previous'));
   ui.next.addEventListener('click', () => viewer.navigateToPage('next'));
   document.addEventListener('keydown', (e) => {
-    if (e.target === ui.editor || e.target === ui.delay || e.target === inline) return;
+    if (e.target === ui.editor || e.target === ui.delay || e.target?.classList?.contains('inline-editor')) return;
     // 右綴じ: ← で次の見開き、→ で前
     if (e.key === 'ArrowLeft') viewer.navigateToPage('left');
     if (e.key === 'ArrowRight') viewer.navigateToPage('right');

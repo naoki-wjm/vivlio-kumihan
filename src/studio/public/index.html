@@ -53,31 +53,19 @@
       <div class="panel-head"><div id="css-head">本の CSS</div><button id="css-close" type="button">閉じる</button></div>
       <textarea id="css-ed" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="/* ここに書いた CSS は、テーマの後ろに重なります */"></textarea>
       <div class="row"><button id="css-revert" type="button" title="開いた時の中身に戻す">開いた時に戻す</button><span id="css-state"></span></div>
-      <details id="css-help">
-        <summary>よく使う所</summary>
-        <pre>:root {
-  --kh-accent: #5b8a9c;        /* 差し色（章の題・節の線） */
-  --kh-font-family: "Noto Serif JP", serif;
-  --kh-heading-font-family: "Noto Sans JP", sans-serif;
-  --kh-code-font-family: "BIZ UDGothic", monospace;
-}
-p { margin: 0.4em 0; }            /* 段落の間 */
-h1 { font-size: 1.6em; }          /* 章の題 */
-.kh-chapter-label { }             /* 第1章 */
-h2 { } h3 { }                     /* 節・項 */
-.kh-speaker-1 .kh-speech { }      /* 一人目の話者の枠 */
-.kh-speaker-icon { width: 2.6em; }
-.kh-callout-note { }              /* &gt; [!note] の囲み */
-pre { font-size: 0.85em; }        /* コード */
-.yk-colophon { }                  /* 奥付 */
-@page :left { }  @page :right { } /* 偶数頁・奇数頁 */</pre>
-        <p>字の大きさ・行送り・余白は「設定」で。版面の数字を CSS で変えると、頁の大きさと合わなくなることがあります。</p>
+      <!-- 紙面を押した部品の名前（css-parts.js）。押していない間は使い方の一言 -->
+      <div id="css-pick" class="css-pick"><span class="hint">紙面を押すと、その部品の名前と書き方が出ます</span></div>
+      <details id="css-parts" class="css-parts">
+        <summary>部品の一覧（押すと欄で直せる）</summary>
+        <div id="css-parts-list"></div>
+        <p class="note">見本の数字は今のテーマの値です。数字を書き換えると、手を止めた所で組み直します。字の大きさ・行送り・余白は「設定」で。</p>
       </details>
     </section>
   </aside>
 </main>
 <script src="/vivliostyle.js"></script>
 <script src="/static/edit-marks.js"></script>
+<script src="/static/css-parts.js"></script>
 <script src="/static/studio.js"></script>
 </body>
 </html>

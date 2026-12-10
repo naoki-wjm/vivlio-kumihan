@@ -174,6 +174,8 @@ export function generateYoko(book, opts, deps) {
       const headingHtml = addHeading ? ep.titleHtml : null;
       // 原稿に # の題がある章も、番号は題の上に（目次と紙面を揃える）
       let body = h1 && labelHtml ? html.replace(/<h1\b([^>]*)>/, (m) => `${m}${labelHtml}`) : html;
+      // 原稿の # の題も、道具が足す題と同じ印（yk-chapter-title）を付ける。本の CSS で章の題を一つの書き方で直せるように
+      if (h1 && !ep.colophon) body = body.replace(/<h1\b(?![^>]*\bclass=)/, '<h1 class="yk-chapter-title"');
       // 書き手（アンソロジーの「文・名前」）：本の設定 credits: { 原稿のファイル名: "…" } か、原稿の頭書き credit。
       // 頭書きの writer_name などは内輪の呼び名のことがあるので使わない
       const credit = book.credits?.[ep.name] ?? ep.meta?.credit ?? null;

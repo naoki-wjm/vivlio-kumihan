@@ -263,8 +263,25 @@ body.css-mode #panel > :not(#css-box) { display: none; }
   resize: vertical;
 }
 #css-state { font-size: 12px; color: #666; }
-#css-help { font-size: 12px; color: #444; }
-#css-help pre { font-size: 11px; background: #f4f4f4; padding: 6px; overflow: auto; white-space: pre; }
+/* 押した部品の名前（css-parts.js） */
+.css-pick { font-size: 12px; color: #333; background: #fdf6e7; border: 1px solid #ecd9ad; border-radius: 4px; padding: 6px 8px; }
+.css-pick .hint { color: #777; }
+.css-pick .name { font-weight: bold; font-size: 13px; margin-bottom: 4px; }
+.css-pick .choice { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 3px 0; }
+.css-pick .choice .label { color: #555; }
+.css-pick code { font-family: "Cascadia Mono", "BIZ UDGothic", Consolas, monospace; background: #fff; border: 1px solid #e3e3e3; border-radius: 3px; padding: 1px 5px; }
+.css-pick .note { color: #666; margin-top: 4px; }
+/* 部品の一覧 */
+.css-parts { font-size: 12px; color: #444; }
+.css-parts summary { cursor: pointer; }
+#css-parts-list { max-height: 32vh; overflow-y: auto; }
+.css-parts .group { margin: 8px 0 3px; color: #777; }
+.css-parts .btns { display: flex; flex-wrap: wrap; gap: 4px; }
+.css-parts .btns button { font-size: 12px; padding: 2px 7px; }
+.css-parts .note { color: #777; margin: 8px 0 0; }
+/* 紙面で押した部品の印 */
+#viewer .kh-css-picked { outline: 2px solid #e8a33a !important; outline-offset: 1px; }
+body.css-mode #viewer { cursor: help; }
 
 /* 右の欄の上の飾りのボタン（edit-marks.js が並べる） */
 #panel .deco {

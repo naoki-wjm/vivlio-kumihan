@@ -1038,6 +1038,12 @@
   });
 
   $('viewer').addEventListener('click', (e) => {
+    // CSS の欄を開いている間は、押した所の部品の名前を出すだけ
+    if (document.body.classList.contains('css-mode')) {
+      e.preventDefault();
+      pickOnPaper(e.target);
+      return;
+    }
     const el = e.target.closest?.('[data-kh-src]');
     // 本を通して見ている間は読むだけ（直すのは編を選んでから）
     if (el && state.partIndex < 0) return;
@@ -1134,6 +1140,9 @@
     cssUi.ed.value = r.text;
     cssUi.head.textContent = `本の CSS（${r.name}${r.exists ? '' : '。まだ無い。書くと作ります'}）`;
     cssUi.state.textContent = '';
+    closeInline();
+    buildParts();
+    resetPick();
     document.body.classList.add('css-mode', 'panel-open');
     cssUi.box.hidden = false;
     cssUi.ed.focus();
@@ -1143,6 +1152,7 @@
     saveCss();
     document.body.classList.remove('css-mode');
     cssUi.box.hidden = true;
+    markPicked(null);
   }
   async function saveCss() {
     clearTimeout(css.timer);
@@ -1185,6 +1195,135 @@
     cssUi.ed.value = css.opened;
     saveCss();
   });
+
+  // ---- 部品の名前（css-parts.js）：CSS の欄を開いている間、紙面を押すとその部品の名前と書き方を出す。
+  //      一覧の名前や「編集」で、今のテーマの値の見本を欄の終わりへ足す（同じ書き方が既にあればそこへ移るだけ） ----
+  const Parts = window.KhCssParts;
+  let picked = null;
+  function markPicked(el) {
+    picked?.classList.remove('kh-css-picked');
+    picked = el;
+    el?.classList.add('kh-css-picked');
+  }
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function scrollEdTo(pos) {
+    const ed = cssUi.ed;
+    const line = ed.value.slice(0, pos).split('\n').length - 1;
+    const lh = parseFloat(getComputedStyle(ed).lineHeight) || 18;
+    ed.scrollTop = Math.max(0, line * lh - ed.clientHeight / 3);
+  }
+  function addRule(part, sel) {
+    const ed = cssUi.ed;
+    const text = ed.value;
+    const have = part.text ? null : new RegExp(`(^|\\n)[ \\t]*${escRe(sel)}[ \\t]*\\{`).exec(text);
+    if (have) {
+      const pos = have.index + have[0].length;
+      ed.focus();
+      ed.setSelectionRange(pos, pos);
+      scrollEdTo(pos);
+      cssUi.state.textContent = `「${sel}」はもう書いてあります。その中を直してください`;
+      return;
+    }
+    const lead = text === '' || text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n';
+    const ins = `${lead}/* ${part.name} */\n${Parts.ruleText(part, sel)}\n`;
+    ed.focus();
+    ed.setSelectionRange(text.length, text.length);
+    if (!document.execCommand('insertText', false, ins)) {
+      ed.setRangeText(ins, text.length, text.length, 'end');
+      ed.dispatchEvent(new Event('input'));
+    }
+    // 最初の値を選んでおく（そのまま数字を打てる）
+    const open = ins.indexOf('{');
+    const colon = ins.indexOf(':', open + 1);
+    const semi = ins.indexOf(';', colon);
+    if (open >= 0 && colon > 0 && semi > colon) ed.setSelectionRange(text.length + colon + 2, text.length + semi);
+    ed.scrollTop = ed.scrollHeight;
+    cssUi.state.textContent = `「${part.name}」の見本を足しました（今のテーマの値。数字を変えると組み直します）`;
+  }
+  function choicesOf(part) {
+    const cs = [{ label: part.name, sel: part.sel, part }];
+    if (part.more) cs.push({ label: part.more.name, sel: part.more.sel, part: part.more });
+    return cs;
+  }
+  function showPick(found) {
+    const box = $('css-pick');
+    box.textContent = '';
+    if (!found) {
+      markPicked(null);
+      const s = document.createElement('span');
+      s.className = 'hint';
+      s.textContent = 'ここには名前の付いた部品がありません。少し外側を押してみてください';
+      box.append(s);
+      return;
+    }
+    markPicked(found.el);
+    const { part } = found;
+    const name = document.createElement('div');
+    name.className = 'name';
+    name.textContent = part.name;
+    box.append(name);
+    const cs = found.choices ?? choicesOf(part);
+    for (const c of cs) {
+      const row = document.createElement('div');
+      row.className = 'choice';
+      if (cs.length > 1) {
+        const l = document.createElement('span');
+        l.className = 'label';
+        l.textContent = c.label;
+        row.append(l);
+      }
+      const code = document.createElement('code');
+      code.textContent = c.sel;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = '編集';
+      b.title = 'この部品の書き方を欄で直す（まだ書いていなければ、今の値の見本を欄の終わりに足す）';
+      b.addEventListener('click', () => addRule(c.part ?? part, c.sel));
+      row.append(code, b);
+      box.append(row);
+    }
+    if (part.note) {
+      const n = document.createElement('div');
+      n.className = 'note';
+      n.textContent = part.note;
+      box.append(n);
+    }
+  }
+  function resetPick() {
+    markPicked(null);
+    const box = $('css-pick');
+    box.innerHTML = '<span class="hint">紙面を押すと、その部品の名前と書き方が出ます</span>';
+  }
+  let partsBuilt = false;
+  function buildParts() {
+    if (partsBuilt || !Parts) return;
+    partsBuilt = true;
+    const list = $('css-parts-list');
+    for (const g of Parts.GROUPS) {
+      const h = document.createElement('div');
+      h.className = 'group';
+      h.textContent = g.name;
+      const row = document.createElement('div');
+      row.className = 'btns';
+      for (const p of g.parts) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = p.name;
+        b.title = `${p.sel} を欄で直す`;
+        b.addEventListener('click', () => {
+          showPick({ part: p, el: null });
+          addRule(p, p.sel);
+        });
+        row.append(b);
+      }
+      list.append(h, row);
+    }
+  }
+  // 紙面を押した時（CSS の欄を開いている間だけ。段落の欄は開かない）
+  function pickOnPaper(target) {
+    if (!Parts) return;
+    showPick(Parts.find(target, $('viewer')));
+  }
 
   async function boot() {
     const t0 = performance.now();

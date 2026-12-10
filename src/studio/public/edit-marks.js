@@ -23,6 +23,7 @@
     { id: 'mark', label: '印', title: '選んだ字に蛍光ペンの印（==…==）', type: 'wrap', before: '==', after: '==' },
     { id: 'ruby', label: 'ルビ', title: '選んだ字にルビ（{親字|読み}）', type: 'ruby', make: (t) => [`{${t}|`, '}'] },
     { id: 'code', label: 'コード', title: '選んだ字をコードの字に（`…`）', type: 'wrap', before: '`', after: '`' },
+    { id: 'fence', label: 'コード枠', title: '選んだ行をコードの枠で囲む（``` から ``` まで）。選んでいなければ空の枠を足す', type: 'fence' },
     { id: 'h2', label: '見出し', title: 'この行を節の見出しに（## ）', type: 'line', prefix: '## ' },
     { id: 'h3', label: '小見出し', title: 'この行を項の見出しに（### ）', type: 'line', prefix: '### ' },
     { id: 'ul', label: '箇条', title: 'この行を箇条書きに（- ）', type: 'line', prefix: '- ' },
@@ -89,6 +90,21 @@
         const added = item.prefix.length * lines.filter((l) => !l.startsWith(item.prefix)).length;
         const caret = e - start + added;
         put(ta, start, end, out, caret);
+        return null;
+      }
+      case 'fence': {
+        const start = v.lastIndexOf('\n', s - 1) + 1;
+        let end = v.indexOf('\n', Math.max(s, e - (e > s && v[e - 1] === '\n' ? 1 : 0)));
+        if (end < 0) end = v.length;
+        const lines = v.slice(start, end);
+        if (s === e) {
+          // 空の行ならその行を枠に、字のある行ならその後ろに空の枠を足す。カーソルは枠の中
+          if (!lines.trim()) { put(ta, start, end, '```\n\n```', 4); return null; }
+          put(ta, end, end, '\n```\n\n```', 5);
+          return null;
+        }
+        const text = `\`\`\`\n${lines}\n\`\`\``;
+        put(ta, start, end, text, text.length);
         return null;
       }
       case 'own': {

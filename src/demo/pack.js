@@ -33,6 +33,8 @@ function rewriteJs(name, text) {
   };
   // 巻物：話を閉じた時に住所の # を消す
   if (name === 'maki.js') must(/history\.replaceState\(null, '', location\.pathname\)/g, "history.replaceState(null, '', location.href.split('#')[0])", '住所の # を消す');
+  // 巻物：キーボードで縮む「見えている範囲」は外の窓から借りる（kh-shim.js の __kh.vv）
+  if (name === 'maki.js') must(/window\.visualViewport/g, '(__kh.vv || window.visualViewport)', 'visual viewport');
   // 頁の行き来は外の窓へ
   t = t.replace(/location\.href = ([^;\n]+);/g, '__kh.go($1);');
   // 本の住所の読み方（/b/<本>/…）

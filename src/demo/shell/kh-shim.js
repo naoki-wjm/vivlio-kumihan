@@ -17,34 +17,6 @@
     go: (url) => host.go(new URL(String(url), base()).href),
   };
 
-  // iPhone のキーボード：中の窓の visual viewport は縮まないので、外の窓の visual viewport から
-  // 「中の窓のうち見えている範囲」を出して巻物に渡す（pack.js が maki.js の window.visualViewport を __kh.vv に替える）
-  const pvv = window.parent.visualViewport;
-  const frameEl = window.frameElement;
-  if (pvv && frameEl) {
-    const ev = new EventTarget();
-    const span = () => {
-      const r = frameEl.getBoundingClientRect();
-      const top = Math.max(r.top, pvv.offsetTop);
-      const bottom = Math.min(r.bottom, pvv.offsetTop + pvv.height);
-      return { top: top - r.top, height: Math.max(0, bottom - top) };
-    };
-    window.__kh.vv = {
-      get scale() { return pvv.scale; },
-      get width() { return pvv.width; },
-      get height() { return span().height; },
-      get offsetTop() { return span().top; },
-      get offsetLeft() { return 0; },
-      get pageTop() { return span().top; },
-      addEventListener: (t, f, o) => ev.addEventListener(t, f, o),
-      removeEventListener: (t, f, o) => ev.removeEventListener(t, f, o),
-    };
-    const fire = (t) => () => ev.dispatchEvent(new Event(t));
-    pvv.addEventListener('resize', fire('resize'));
-    pvv.addEventListener('scroll', fire('scroll'));
-    window.parent.addEventListener('scroll', fire('scroll'));
-  }
-
   const IMG = /\.(png|jpe?g|gif|webp|svg)(\?|#|$)/i;
   const dataCache = new Map();
   function toB64(bytes) {

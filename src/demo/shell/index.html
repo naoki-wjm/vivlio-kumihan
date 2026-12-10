@@ -2,7 +2,14 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<script>
+  // 巻物（maki.html）と同じ拡大止め：iOS の Safari は打つ所の字が 16px より小さいと勝手に拡大する。
+  // 見本では中の窓の viewport は効かず、外の窓のこれが効くので、こちらにも付ける（iOS だけ）
+  if (/iP(hone|od|ad)/.test(navigator.platform) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+    document.querySelector('meta[name="viewport"]').content += ', maximum-scale=1';
+  }
+</script>
 <meta name="robots" content="noindex, nofollow">
 <title>ビブリオ組版の見本</title>
 <meta name="claude:search" content="縦書きと横書きの本を組んで眺め、紙面から原稿を直せる組版の道具の見本。本の一覧から一冊を選ぶと、広い画面では見開き、スマホでは巻物の形の縦書きの紙面が開き、段落を押して原稿を直すとその場で組み直します。直した所はトップに戻ると元に戻ります。">
@@ -17,6 +24,8 @@
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
+  /* iPhone：キーボードで縮んだ「見えている範囲」に外の窓ごと合わせる（中の窓は小さくなるだけ） */
+  body.vv-fit { position: fixed; left: 0; right: 0; top: var(--vv-top, 0px); height: var(--vv-h, 100%); }
   body { display: flex; flex-direction: column; font: 13px/1.4 "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif; color: #2a2a2a; background: #fff; }
   #band { flex: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 5px 10px; background: #5b8a9c; color: #fff; }
   #band b { font-weight: 600; letter-spacing: 0.04em; }
@@ -95,6 +104,31 @@
     frame = f;
   }
   $('home').addEventListener('click', () => go('/'));
+
+  // iPhone はキーボードが出ても窓の高さが変わらず、見えている範囲（visual viewport）だけが縮む。
+  // その時は外の窓（帯と中の窓）ごと見えている範囲に合わせ、中の巻物の下の帯がキーボードの上に来るようにする。
+  // Android は viewport の印（resizes-content）で窓そのものが縮むので、ここは何もしない。
+  const vv = window.visualViewport;
+  if (vv) {
+    let raf = 0;
+    const fit = () => {
+      raf = 0;
+      const root = document.documentElement.style;
+      if (Math.abs(vv.scale - 1) < 0.01 && innerHeight - vv.height > 40) {
+        root.setProperty('--vv-h', `${vv.height}px`);
+        root.setProperty('--vv-top', `${vv.offsetTop}px`);
+        document.body.classList.add('vv-fit');
+      } else if (document.body.classList.contains('vv-fit')) {
+        document.body.classList.remove('vv-fit');
+        root.removeProperty('--vv-h');
+        root.removeProperty('--vv-top');
+      }
+    };
+    const soon = () => { if (!raf) raf = requestAnimationFrame(fit); };
+    vv.addEventListener('resize', soon);
+    vv.addEventListener('scroll', soon);
+    addEventListener('scroll', () => { if (scrollY) soon(); });
+  }
 
   async function readShelf() {
     const res = await fetch('shelf.json');

@@ -3,6 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<script>
+  // iOS の Safari は、打つ所の字が 16px より小さいと、打ち始めた時に画面を勝手に拡大し、上下の帯が画面の外へ出る。
+  // 「小」で紙面の字を小さくした時のため、iOS だけ拡大の上限を 1 にする（iOS は指で広げるのはこれでも止めない。
+  // ほかの端末では指で広げられなくなるので付けない）
+  if (/iP(hone|od|ad)/.test(navigator.platform) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+    document.querySelector('meta[name="viewport"]').content += ', maximum-scale=1';
+  }
+</script>
 <title>ビブリオ組版 ― 巻物</title>
 <link rel="stylesheet" href="/static/maki.css">
 </head>
@@ -78,6 +86,26 @@
   <div id="sp-list"></div>
   <label class="sp-style"><input id="sp-bold" type="checkbox"> 「**名前**　セリフ」の形（外すと「名前「セリフ」」）</label>
 </div>
+<!-- 飾りの段：選んだ字に付ける物。縦書きの紙面は巻物の中で見せ方まで作る（maki.js）。横書きの欄は原稿の記号を入れる（edit-marks.js） -->
+<div id="deco" hidden>
+  <span id="deco-tate">
+    <button id="ruby-btn" type="button" title="選んだ字にルビ（Ctrl/⌘+R）">ルビ</button>
+    <button id="tcy-btn" type="button" title="選んだ字（数字・英字など 1〜4 字）を縦中横に">縦中横</button>
+    <button id="bt-btn" type="button" title="選んだ字に傍点（﹅）を付ける">傍点</button>
+    <button id="bl-btn" type="button" title="選んだ字に傍線を付ける">傍線</button>
+    <button id="bold-btn" type="button" title="選んだ字を太字に（**…**）">太字</button>
+    <button id="italic-btn" type="button" title="選んだ字を斜体に（*…*）">斜体</button>
+  </span>
+  <span id="deco-yoko" hidden></span>
+</div>
+<!-- カーソルと選ぶ（縦書きの紙面。縦式の帯と同じ並び）：「選ぶ」を押している間は、矢印で選んだ所が伸び縮みする -->
+<div id="keys" hidden>
+  <button id="sel-btn" type="button" aria-pressed="false" title="選ぶ：押してから矢印で、選んだ所を伸び縮み。もう一度押すとやめる">選ぶ</button>
+  <button type="button" data-move="left" title="次の行へ（左）">◀</button>
+  <button type="button" data-move="right" title="前の行へ（右）">▶</button>
+  <button type="button" data-move="down" title="一字先へ（下）">▼</button>
+  <button type="button" data-move="up" title="一字前へ（上）">▲</button>
+</div>
 <footer id="bottom">
   <span class="info">
     <span id="pos">－</span>
@@ -88,16 +116,14 @@
     <button id="ep-next" type="button" title="次の話を開く（今の話は保存してから）">次の話</button>
   </span>
   <span class="tools">
-    <button id="ruby-btn" type="button" title="選んだ字にルビ（Ctrl/⌘+R）">ルビ</button>
     <button id="fig-btn" type="button" title="カーソルの居る段落の次に挿絵を差し込む">挿絵</button>
-    <button id="tcy-btn" type="button" title="選んだ字（数字・英字など 1〜4 字）を縦中横に">縦中横</button>
-    <button id="bt-btn" type="button" title="選んだ字に傍点（﹅）を付ける">傍点</button>
     <button id="dash-btn" type="button" title="カーソルの位置にダッシュ二つ（——）を入れる">——</button>
     <button id="sp-btn" type="button" title="対談の話者の名前を、新しい行の頭に入れる（横書きの対談の本）" hidden>話者</button>
     <button id="zoom-out" type="button" title="字を小さく">小</button>
     <button id="zoom-in" type="button" title="字を大きく">大</button>
   </span>
 </footer>
+<script src="/static/edit-marks.js"></script>
 <script src="/static/maki.js"></script>
 <!-- 折り返しを見開き・紙と同じ src/linebreak.js で決める（maki-lines.js。縦書きで、話の題を出さない本の既定）。
      住所に ?lines=browser を付けると読まず、今まで通りブラウザが折る -->

@@ -266,6 +266,17 @@ body.css-mode #panel > :not(#css-box) { display: none; }
 #css-help { font-size: 12px; color: #444; }
 #css-help pre { font-size: 11px; background: #f4f4f4; padding: 6px; overflow: auto; white-space: pre; }
 
+/* 右の欄の上の飾りのボタン（edit-marks.js が並べる） */
+#panel .deco {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+#panel .deco button {
+  padding: 2px 7px;
+  font-size: 12px;
+}
 /* 紙面に直に打つ欄（横書きの本）：段落（頁をまたげば割れた所それぞれ）の上に窓を重ね、中に全文の欄を入れる。
    字の決まりは段落から写す。拡大縮小は窓ごと transform で合わせる。二つ目からの窓は欄を上へずらして続きの行を見せる */
 .inline-box {

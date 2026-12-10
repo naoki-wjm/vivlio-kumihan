@@ -15,7 +15,7 @@
   const ui = {
     list: $('list'), listBody: $('list-body'), scroll: $('scroll'), sheet: $('sheet'), sheetEl: $('sheet'), yokoEd: $('yoko-ed'), paper: $('paper'), epHead: $('ep-head'), marks: $('marks'),
     title: $('ep-title'), saveState: $('save-state'), pos: $('pos'), total: $('total'),
-    toList: $('to-list'), toSpread: $('to-spread'), epNav: $('ep-nav'), epPrev: $('ep-prev'), epNext: $('ep-next'), rubyBtn: $('ruby-btn'), tcyBtn: $('tcy-btn'), btBtn: $('bt-btn'), dashBtn: $('dash-btn'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'),
+    toList: $('to-list'), toSpread: $('to-spread'), epNav: $('ep-nav'), epPrev: $('ep-prev'), epNext: $('ep-next'), rubyBtn: $('ruby-btn'), tcyBtn: $('tcy-btn'), btBtn: $('bt-btn'), dashBtn: $('dash-btn'), selBtn: $('sel-btn'), blBtn: $('bl-btn'), boldBtn: $('bold-btn'), italicBtn: $('italic-btn'), zoomIn: $('zoom-in'), zoomOut: $('zoom-out'),
     rubyBox: $('ruby-box'), rubyBase: $('ruby-base'), rubyText: $('ruby-text'), rubyOk: $('ruby-ok'), rubyRemove: $('ruby-remove'), rubyCancel: $('ruby-cancel'), rubyAdjust: $('ruby-adjust'),
     figBtn: $('fig-btn'), figBox: $('fig-box'), figList: $('fig-list'), figFile: $('fig-file'), figMsg: $('fig-msg'),
     figPick: $('fig-pick'), figName: $('fig-name'), figDesc: $('fig-desc'), figOk: $('fig-ok'), figCancel: $('fig-cancel'),
@@ -124,6 +124,19 @@
     return c;
   }
 
+  // 傍線の形（注記の名前 → text-decoration-style。src/linebreak.js の BOSEN と同じ）
+  const BOSEN = { 傍線: 'solid', 二重傍線: 'double', 鎖線: 'dotted', 破線: 'dashed', 波線: 'wavy' };
+  /** 傍線の付いた字（塊。保存の時は元の字で、後ろの注記が線の形を持つ） */
+  function makeBousen(text, kind = '傍線') {
+    const c = document.createElement('span');
+    c.className = 'bl';
+    c.contentEditable = 'false';
+    c.dataset.raw = text;
+    c.textContent = text;
+    c.style.textDecorationStyle = c.style.webkitTextDecorationStyle = BOSEN[kind] ?? 'solid';
+    return c;
+  }
+
   function renderPlain(text) {
     const frag = document.createDocumentFragment();
     let last = 0;
@@ -151,6 +164,12 @@
         if (bt && BOUTEN[bt[2]] && prev?.nodeType === Node.TEXT_NODE && prev.data.endsWith(bt[1])) {
           prev.data = prev.data.slice(0, -bt[1].length);
           frag.append(makeBouten(bt[1], bt[2]));
+        }
+        // 傍線の注記（…字［＃「字」に傍線］）：直前の字に紙と同じ形の線を引いて見せる（保存の時は元の字）
+        const bl = m[7].match(/^［＃「([^」]+)」に(傍線|二重傍線|鎖線|破線|波線)］$/);
+        if (bl && prev?.nodeType === Node.TEXT_NODE && prev.data.endsWith(bl[1])) {
+          prev.data = prev.data.slice(0, -bl[1].length);
+          frag.append(makeBousen(bl[1], bl[2]));
         }
         const s = document.createElement('span');
         s.className = 'note';
@@ -639,6 +658,10 @@
     ui.list.hidden = true;
     ui.scroll.hidden = false;
     document.getElementById('bottom').hidden = false;
+    // カーソルと選ぶの段は縦書きの紙面だけ（横書きの本は原稿をそのまま打つ欄）
+    $('keys').hidden = !!state.book.yoko;
+    showDeco(true);
+    setSelecting(false, false);
     ui.rubyBtn.disabled = false;
     ui.tcyBtn.disabled = ui.btBtn.disabled = ui.dashBtn.disabled = false;
     if (state.book.yoko) {
@@ -733,6 +756,9 @@
     ui.list.hidden = false;
     // 一覧の間は下の帯（位置・前後の話・ルビ・挿絵・字の大小）を畳む。どれも紙面を開いている時だけ働く
     document.getElementById('bottom').hidden = true;
+    $('keys').hidden = true;
+    showDeco(false);
+    setSelecting(false, false);
     ui.rubyBtn.disabled = true;
     ui.figBtn.disabled = true;
     ui.tcyBtn.disabled = ui.btBtn.disabled = ui.dashBtn.disabled = true;
@@ -1162,6 +1188,7 @@
     const at = scrollNow(); // 欄へ焦点を移す時に、WebKit が紙面を頭の側へ送るので、元へ戻す
     let range = currentRange();
     if (!range) { flash('ルビを付ける所にカーソルを置いてください'); return; }
+    setSelecting(false, false); // 選んだ所はルビの欄へ渡す
     // 隣り合う text ノードを一つにまとめておく（範囲を一字ずつ伸ばすため）。変換中でない時だけ
     const pEl = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement).closest('p');
     if (pEl && !state.composing) pEl.normalize(); // Range は DOM の決まりで位置が付いてくる
@@ -1298,11 +1325,18 @@
   // ---- 縦中横・傍点・ダッシュ ----
   // 選んだ字を一つの塊にして見せ（縦中横は一升に、傍点は点を付けて）、後ろに注記を置く（保存すると注記の字のまま原稿に入る）
   //   縦中横：［＃「…」は縦中横］（1〜4 字）／傍点：［＃「…」に傍点］（一行の字数まで）
+  //   傍線：［＃「…」に傍線］（一行の字数まで）
   const applyTcy = () => applyMark('tcy');
   const applyBouten = () => applyMark('bt');
+  const MARK_KINDS = {
+    tcy: { name: '縦中横', make: makeTcy, note: (t) => `［＃「${t}」は縦中横］` },
+    bt: { name: '傍点', make: makeBouten, note: (t) => `［＃「${t}」に傍点］` },
+    bl: { name: '傍線', make: makeBousen, note: (t) => `［＃「${t}」に傍線］` },
+  };
   function applyMark(kind) {
     if (state.readOnly || !state.ep) return;
-    const name = kind === 'tcy' ? '縦中横' : '傍点';
+    const K = MARK_KINDS[kind];
+    const name = K.name;
     const at = scrollNow();
     const range = currentRange();
     if (!range || range.collapsed) { flash(`${name}にする字を選んでください`); return; }
@@ -1317,18 +1351,58 @@
     }
     const max = kind === 'tcy' ? 4 : state.book.layout.charsPerLine;
     if ([...text].length > max) { flash(`${name}は ${max} 字までにしてください`); return; }
-    const c = kind === 'tcy' ? makeTcy(text) : makeBouten(text);
+    const c = K.make(text);
     const note = document.createElement('span');
     note.className = 'note';
     note.contentEditable = 'false';
-    note.dataset.raw = kind === 'tcy' ? `［＃「${text}」は縦中横］` : `［＃「${text}」に傍点］`;
+    note.dataset.raw = K.note(text);
     note.textContent = note.dataset.raw;
     range.deleteContents();
     range.insertNode(note);
     range.insertNode(c);
     p1.normalize();
     for (const n of [c.previousSibling, note.nextSibling]) if (n?.nodeType === Node.TEXT_NODE && !n.data) n.remove();
+    setSelecting(false, false); // 付けたら選ぶは終わり（カーソルは注記の後ろへ）
     returnToPaper(note, at);
+    dirty();
+    drawMarksSoon();
+  }
+
+  // 太字・斜体：選んだ字を **…**・*…* で包む。紙面は開いた時と同じ形（記号の印＋<strong>/<em>＋記号の印）にする
+  function applyEmph(stars) {
+    if (state.readOnly || !state.ep) return;
+    const name = stars === '**' ? '太字' : '斜体';
+    const at = scrollNow();
+    const range = currentRange();
+    if (!range || range.collapsed) { flash(`${name}にする字を選んでください`); return; }
+    const elOf = (n) => (n.nodeType === 1 ? n : n.parentElement);
+    const p1 = elOf(range.startContainer).closest('p');
+    const p2 = elOf(range.endContainer).closest('p');
+    const frag = range.cloneContents();
+    const text = frag.textContent.replace(/​/g, '');
+    if (!p1 || p1 !== p2 || frag.querySelector('[data-raw]:not(.kh-brk)') || /[*\n]/.test(text) || !text.trim()) {
+      flash('一つの段落の中の、ルビや注記の無い字を選んでください');
+      return;
+    }
+    // 太字・斜体の中へは重ねない（原稿の記号が入れ子になり、巻物で読み戻せなくなる）
+    if (elOf(range.startContainer).closest('em, strong') || elOf(range.endContainer).closest('em, strong')) {
+      flash('太字・斜体の所には重ねられません');
+      return;
+    }
+    // 内側の端が空白だと太字・斜体にならないので、端の空白は選びから外す
+    if (/^[\s　]|[\s　]$/.test(text)) { flash('前後の空白を外して選んでください'); return; }
+    const el = document.createElement(stars === '**' ? 'strong' : 'em');
+    el.append(text);
+    const open = makeMark(stars);
+    const close = makeMark(stars);
+    range.deleteContents();
+    range.insertNode(close);
+    range.insertNode(el);
+    range.insertNode(open);
+    p1.normalize();
+    for (const n of [open.previousSibling, close.nextSibling]) if (n?.nodeType === Node.TEXT_NODE && !n.data) n.remove();
+    setSelecting(false, false);
+    returnToPaper(close, at);
     dirty();
     drawMarksSoon();
   }
@@ -1534,6 +1608,8 @@
     const sel = getSelection();
     if (!sel.rangeCount || !ui.paper.contains(sel.anchorNode)) return;
     state.lastRange = sel.getRangeAt(0).cloneRange();
+    // 向きつきで覚える（選ぶの段で伸び縮みさせる時、動かすのは focus の側）
+    state.lastSel = { anchorNode: sel.anchorNode, anchorOffset: sel.anchorOffset, focusNode: sel.focusNode, focusOffset: sel.focusOffset };
     const node = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
     const p = node.closest('p');
     if (p !== state.currentP) {
@@ -1544,10 +1620,67 @@
     requestAnimationFrame(showPos);
   });
   // ボタンを押しても紙面の選択が消えないように
-  for (const b of [ui.rubyBtn, ui.tcyBtn, ui.btBtn, ui.dashBtn, ui.zoomIn, ui.zoomOut]) b.addEventListener('mousedown', (e) => e.preventDefault());
+  for (const b of [ui.rubyBtn, ui.tcyBtn, ui.btBtn, ui.blBtn, ui.boldBtn, ui.italicBtn, ui.dashBtn, ui.zoomIn, ui.zoomOut]) b.addEventListener('mousedown', (e) => e.preventDefault());
+
+  // ---- カーソルと選ぶ（縦式の帯と同じ形） ----
+  // 選ぶでない時：矢印でカーソルが動く。選ぶの時：押した時の所を起点に、矢印で選んだ所の終わりが動く。
+  // 縦書きなので ▼▲ は行の中で一字ずつ、◀▶ は隣の行へ（左が次の行）。動かすのはブラウザの Selection.modify
+  const MOVES = { down: ['forward', 'character'], up: ['backward', 'character'], left: ['forward', 'line'], right: ['backward', 'line'] };
+  /** 紙面の選択を取り戻す（ボタンで紙面から外れた端末では、最後に紙面にあった物を向きごと戻す） */
+  function paperSelection() {
+    const sel = getSelection();
+    if (sel.rangeCount && ui.paper.contains(sel.anchorNode)) return sel;
+    const s = state.lastSel;
+    if (!s || !ui.paper.contains(s.anchorNode) || !ui.paper.contains(s.focusNode)) return null;
+    sel.setBaseAndExtent(s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset);
+    return sel;
+  }
+  /** 選ぶの入り切り。切る時は、選んだ所を終わりの側のカーソルに戻す（collapse=false なら選んだまま。ルビなどへ渡す時） */
+  function setSelecting(on, collapse = true) {
+    state.selecting = on;
+    ui.selBtn.classList.toggle('on', on);
+    ui.selBtn.setAttribute('aria-pressed', String(on));
+    if (!on && collapse) {
+      const sel = paperSelection();
+      if (sel && !sel.isCollapsed) sel.collapse(sel.focusNode, sel.focusOffset);
+    }
+  }
+  function moveCaret(dir) {
+    if (!state.ep || state.book?.yoko || state.composing) return;
+    const sel = paperSelection();
+    if (!sel) { flash('紙面にカーソルを置いてください'); return; }
+    if (!state.readOnly && document.activeElement !== ui.paper) ui.paper.focus({ preventScroll: true });
+    const [d, g] = MOVES[dir];
+    sel.modify(state.selecting ? 'extend' : 'move', d, g);
+    requestAnimationFrame(keepCaretInView);
+  }
+  ui.selBtn.addEventListener('mousedown', (e) => e.preventDefault());
+  ui.selBtn.addEventListener('click', () => {
+    if (!state.selecting && !paperSelection()) { flash('紙面にカーソルを置いてから選んでください'); return; }
+    setSelecting(!state.selecting);
+  });
+  for (const b of document.querySelectorAll('#keys [data-move]')) {
+    b.addEventListener('mousedown', (e) => e.preventDefault()); // 紙面のカーソルとキーボードを残す
+    b.addEventListener('click', () => moveCaret(b.dataset.move));
+  }
   ui.rubyBtn.addEventListener('click', openRubyForSelection);
   ui.tcyBtn.addEventListener('click', applyTcy);
   ui.btBtn.addEventListener('click', applyBouten);
+  ui.blBtn.addEventListener('click', () => applyMark('bl'));
+  ui.boldBtn.addEventListener('click', () => applyEmph('**'));
+  ui.italicBtn.addEventListener('click', () => applyEmph('*'));
+  // 横書きの本の欄：横書きの記法の飾り（edit-marks.js）。本を開いた時に一度並べる
+  let yokoDecoBuilt = false;
+  function showDeco(on) {
+    const yoko = !!state.book?.yoko;
+    $('deco').hidden = !on;
+    $('deco-tate').hidden = yoko;
+    $('deco-yoko').hidden = !yoko;
+    if (on && yoko && !yokoDecoBuilt && window.KhMarks) {
+      window.KhMarks.buildButtons($('deco-yoko'), true, () => ui.yokoEd, flash);
+      yokoDecoBuilt = true;
+    }
+  }
   ui.dashBtn.addEventListener('click', () => {
     if (!state.book?.yoko) return insertDash();
     // 横書きの欄：カーソルの位置にダッシュ二つ

@@ -1191,6 +1191,8 @@
     state.book = await fetch(`${BASE}/api/book`).then((r) => r.json());
     if (state.book.error) throw new Error(state.book.error);
     $('css-btn').hidden = !state.book.yoko;
+    // 飾りのボタン（edit-marks.js）：本の向きの記法で。紙面に直に打つ欄で打っていればその欄に、無ければ右の欄に入れる
+    window.KhMarks?.buildButtons($('deco'), !!state.book.yoko, () => activeBox()?.ta ?? ui.editor, (msg) => { ui.saveState.textContent = msg; });
     await dropMissingCovers();
     applyLayout();
     VIEW_OPTS.zoom = fitZoom();

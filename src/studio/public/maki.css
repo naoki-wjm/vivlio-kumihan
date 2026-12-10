@@ -85,6 +85,70 @@ button {
 #bottom .tools[hidden] {
   display: none;
 }
+/* 飾りの段（選んだ字に付ける物）。入りきらない時は横に送って見る */
+#deco {
+  flex: none;
+  display: flex;
+  padding: 4px 8px;
+  background: #fff;
+  border-top: 1px solid #d8d4ca;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#deco[hidden], #deco > span[hidden] {
+  display: none;
+}
+#deco > span {
+  display: flex;
+  gap: 4px;
+  margin: 0 auto;
+}
+/* 横書きの本の欄は上下に余裕があるので、横に送らず折り返して全部見せる */
+#deco-yoko {
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+#deco button {
+  flex: none;
+  padding: 6px 9px;
+  font-size: 13px;
+}
+/* 傍線（巻物の紙面。紙と同じく行の右＝縦書きの上に） */
+#paper .bl {
+  text-decoration-line: underline;
+  -webkit-text-decoration-line: underline;
+  text-underline-position: right;
+  -webkit-text-underline-position: right;
+}
+/* カーソルと選ぶの段（下の帯の上） */
+#keys {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 4px 8px;
+  background: #fff;
+  border-top: 1px solid #e6e2d8;
+}
+#keys[hidden] {
+  display: none;
+}
+#keys button {
+  flex: 1;
+  max-width: 72px;
+  padding: 6px 0;
+  font-size: 16px;
+  line-height: 1.2;
+}
+#keys #sel-btn {
+  font-size: 13px;
+}
+#keys #sel-btn.on {
+  background: #fff3c4;
+  border-color: #d6a000;
+  font-weight: bold;
+}
 /* 扉と目次の間の頁（注意書きなど）の一覧 */
 #list .front-row {
   display: flex;

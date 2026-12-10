@@ -143,7 +143,7 @@ function listBooks(shelfDir) {
     try {
       const b = JSON.parse(fs.readFileSync(file, 'utf8'));
       // 書名を直してあれば（目録 contents.json）、そちらを出す
-      out.push({ slug: d.name, title: readContentsAt(path.join(shelfDir, d.name)).title ?? b.title ?? d.name });
+      out.push({ slug: d.name, title: readContentsAt(path.join(shelfDir, d.name)).title ?? b.title ?? d.name, yoko: b.writingMode === 'horizontal-tb' });
     } catch (e) {
       out.push({ slug: d.name, title: d.name, error: `本の設定が読めません: ${e.message}` });
     }

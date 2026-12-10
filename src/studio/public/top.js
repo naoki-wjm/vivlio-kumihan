@@ -37,7 +37,17 @@
         a.dataset.slug = b.slug;
         a.title = b.title; // 一行で切った題を、PC では指を置くと全部見せる
         a.href = hrefOf(b.slug);
-        a.append(title);
+        // 縦書き・横書きの印：紙に行が縦に三本／横に三本の小さな絵（字の ↕ は iPhone で絵文字になるので使わない）
+        const dir = document.createElement('span');
+        dir.className = 'dir';
+        dir.title = b.yoko ? '横書き' : '縦書き';
+        dir.setAttribute('role', 'img');
+        dir.setAttribute('aria-label', dir.title);
+        const lines = b.yoko
+          ? '<path d="M5 6h10M5 10h10M5 14h7"/>'
+          : '<path d="M14 5v10M10 5v10M6 5v7"/>';
+        dir.innerHTML = `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><rect x="2" y="2" width="16" height="16" rx="2"/>${lines}</svg>`;
+        a.append(dir, title);
         li.append(a);
       }
       list.append(li);
